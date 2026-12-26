@@ -1,0 +1,4 @@
+# the journal reader; a compiled extension, built against systemd-devel
+systemd-python
+# AgentWorkflow.md.j2, the agent's live brief
+jinja2

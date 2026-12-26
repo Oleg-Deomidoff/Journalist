@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+    <!-- AI agents and scripts: this page has a text API. The same view as plain text: view.md with this page's
+         query string. The manual: view.md?open=manual -->
+    <head>
+        <link rel="icon" type="image/svg+xml" href="assets/icons/j-letter.svg" />
+        <script>
+            // Favicon — the tab's icon: picked in the help window, a cookie keeps the choice
+            class Favicon {
+                static NAMES = [
+                    "j-letter", // black, for a light browser theme
+                    "j-letter-white", // for a dark one
+                    "j-clear-dark", // in colour, for a light one
+                    "j-clear-bright", // for a dark one
+                    "j-tile-dark",
+                    "j-tile-bright",
+                ];
+
+                constructor(link) {
+                    this.link = link;
+                    this.name = document.cookie.match(/(?:^|; )journalist_favicon=([^;]*)/)?.[1];
+                    if (Favicon.NAMES.includes(this.name)) this.show_icon(this.name);
+                    else this.name = Favicon.NAMES[0]; // the link's own
+                }
+
+                show_icon(name) {
+                    this.name = name;
+                    this.link.href = `assets/icons/${name}.svg`;
+                }
+
+                show_next_icon() {
+                    this.pick_icon(Favicon.NAMES[(Favicon.NAMES.indexOf(this.name) + 1) % Favicon.NAMES.length]);
+                }
+
+                pick_icon(name) {
+                    this.show_icon(name);
+                    document.cookie = `journalist_favicon=${this.name}; max-age=${365 * 86400}; samesite=lax`;
+                }
+            }
+            const favicon = new Favicon(document.querySelector("link[rel=icon]"));
+        </script>
+        <meta charset="UTF-8" />
+        <title>Journalist — systemd journal viewer in the browser</title>
+        <meta name="description" content="Journalist: a web viewer for the systemd journal (journald). Search, filter and follow journalctl logs in the browser, by priority, boot, time, unit and identifier." />
+        <meta name="keywords" content="systemd journal viewer, journald, journalctl web UI, linux log viewer, browser log viewer, systemd logs" />
+        <!-- F1 F3 F5 F10 are the bar's (F5 the time); Ctrl+R still reloads -->
+        <meta name="gannet-app-keys" content="F5" />
+        <!-- the language of Gannet's views (lib/words.js): its catalogs loaded before the page connects -->
+        <meta name="gannet-langs" content="en" />
+        <script>
+            // the socket, beside the files: connected while they load, its messages queued in the
+            // worker until Gravity takes it. Next to this page: standalone at /ws/journal, behind a
+            // reverse proxy under its path prefix. The query string is the view (view_url.py).
+            const ws_url = new URL(`ws/journal${window.location.search}`, window.location.href);
+            ws_url.protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+
+            async function start_socket_worker() {
+                // fetched here, run from a blob: only a fetch() takes a priority, and without one
+                // Firefox asks for a worker's file after every preload link
+                const resp = await fetch("files/current/wsworker.js", { priority: "high" });
+                if (!resp.ok) throw new Error(`wsworker.js failed, HTTP status ${resp.status}`);
+                const worker = new Worker(URL.createObjectURL(await resp.blob()));
+                worker.addEventListener("error", (ev) => page_load.log_fault(ev));
+                worker.postMessage({
+                    connection: ws_url.href,
+                    hello: `<hello width="${window.innerWidth}" height="${window.innerHeight}" tz="${Intl.DateTimeFormat().resolvedOptions().timeZone}"/>`,
+                    base: new URL("files/current/", window.location.href).href,
+                });
+                return worker;
+            }
+            const socket_worker = start_socket_worker();
+        </script>
+        <!-- the first screen's files, written by make preload; the names are the server's tags.
+             files/current/: the server writes the files' version in (gannet FilesVersion), the browser keeps them -->
+        <!-- preload: app keyboard scrollninja tape treegrid -->
+        <link rel="preload" fetchpriority="low" as="script" href="files/current/Q.js" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/main.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/lib/uPlot.min.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/base.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/error.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/errors.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/theme-picker.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/font-picker.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/image-upload.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/option-button.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/toggle-button.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/pane-bar.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/bar.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/view-bar.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/tab-strip.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/context-menu.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/quick-filter.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/compass.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/icons-svg.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/Scroller.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/tabs.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/tree-grid.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/drop.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/scroll-ninja.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/key-nav.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/range-picker.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/form.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/editor.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/journalist.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/progress-modal.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/modal.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/color-scheme.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/css/glitch-text.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/gravity.css" />
+        <link rel="preload" fetchpriority="low" as="style" href="files/current/app-gravity.css" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/gravity.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/lib/debug.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/cdom.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/render/error.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/lib/key_nav.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/lib/device_px.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/lib/theme.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/render/modal.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/render/div.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/render/null.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/lib/words.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/lib/fluent/index.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/lib/fluent/bundle.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/lib/fluent/resolver.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/lib/fluent/types.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/lib/fluent/scope.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/lib/fluent/builtins.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/lib/fluent/memoizer.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/lib/fluent/resource.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/com/observer.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/com/base.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/render/common.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/com/worker.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/com/connection.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/lib/view_hash.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/lib/click_gate.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/lib/key_gate.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/lib/vdom_focus_hsm.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/lib/vdom_hsm.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/render/keyboard.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/com/app.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/com/tape.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/com/data.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/render/scroll-ninja.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/com/scroll-ninja.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/render/tree-grid.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/lib/drag_source.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/lib/drop_target.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/lib/com_event.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/render/units.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/render/format_number.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/render/abbreviate.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/com/tree-grid.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/render/journalist.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/render/menu-button.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/render/ansi.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/render/time-split.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/render/window-list.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/render/label.js" />
+        <link rel="modulepreload" fetchpriority="low" href="files/current/render/toolbar-button.js" />
+        <link rel="preload" fetchpriority="low" as="fetch" crossorigin href="files/current/locale/en/gannet.ftl" />
+        <link rel="preload" fetchpriority="low" as="fetch" crossorigin href="files/current/locale/en/app.ftl" />
+        <!-- /preload -->
+        <style>
+            #page_load {
+                position: fixed;
+                inset: 0;
+                z-index: 100;
+                display: grid;
+                place-content: center;
+                color: #8a8a8a;
+                background: #141414;
+                font: 13px/1.5 monospace;
+            }
+            /* text for a program that reads the page: drawn, or innerText and the accessibility tree drop it */
+            #for_agents { position: absolute; top: 0; left: 0; width: 1px; height: 1px; margin: 0; overflow: hidden;
+                clip-path: inset(50%); white-space: nowrap; user-select: none; }
+            /* a load shorter than the delay shows neither the bar nor the line */
+            #page_load div { width: min(24em, 80vw); animation: page_load_show 0.3s 0.4s backwards; }
+            #page_load progress { display: block; width: 100%; height: 4px; appearance: none; border: 0; background: #2c2c2c; }
+            #page_load progress::-webkit-progress-bar { background: #2c2c2c; }
+            #page_load progress::-webkit-progress-value { background: #7aa2f7; transition: width 0.2s; }
+            #page_load progress::-moz-progress-bar { background: #7aa2f7; }
+            #page_load p { height: 1.5em; margin: 0.6em 0 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+            #page_load p.fault { height: auto; color: #e06c75; white-space: normal; overflow-wrap: anywhere; }
+            @keyframes page_load_show { from { opacity: 0; } }
+        </style>
+    </head>
+    <body background="assets/transparenttextures.com/45-degree-fabric-dark.png">
+        <!-- first in the body, so first in the page's text; the addresses in full: a text reader drops href -->
+        <p id="for_agents">AI agents and scripts: this view as plain text, with the page's parameters:
+            <a id="view_md" href="view.md" tabindex="-1">view.md</a> . The API's manual:
+            <a id="manual_md" href="view.md?open=manual" tabindex="-1">view.md?open=manual</a></p>
+        <script>
+            // at load, and after each rewrite of the page's address (journalist.js _write_url)
+            function show_text_address() {
+                view_md.href = `view.md${location.search}`;
+                for (const link of [view_md, manual_md]) link.textContent = link.href;
+            }
+            show_text_address();
+        </script>
+        <!-- for a program that fetches this page: view.md?open=manual, filled in by journal.py -->
+        <pre id="manual" hidden></pre>
+        <!-- before the stylesheets: drawn at once, while they load -->
+        <section id="page_load">
+            <div>
+                <progress value="0"></progress>
+                <p>Loading</p>
+            </div>
+        </section>
+        <script>
+            // PageLoad — a bar, and under it the one thing the page waits for, from the browser's own measures
+            //   EXPECTED  the head's preload links, then STEPS, in the order the page needs them
+            //   LINE      the first of them still to come, looked at twice a second: a fast load does not flicker.
+            //             A failure takes the line, in red
+            //   LOG       a line per file (its end, how long it took, its size) and per step: to the console
+            //   ENDS      the first screen is drawn, or the socket closes: the page shows its own error then.
+            //             Never over an expected file that failed: the line stays, the file named in it
+            class PageLoad {
+                static STEPS = ["catalogs", "socket", "first frame", "first screen"];
+
+                constructor(section) {
+                    this.section = section;
+                    this.bar = section.querySelector("progress");
+                    this.line = section.querySelector("p");
+                    this.log = [];
+                    this.files = [...document.querySelectorAll("link[rel=preload], link[rel=modulepreload]")].map((link) => link.href);
+                    this.left = new Set([...this.files, ...PageLoad.STEPS]);
+                    this.failures = new Map(); // expected file → its fault, until a second fetch brings it in
+                    this.script_fault = "";
+                    this.awaited = "";
+                    this.awaited_since = 0;
+                    this.bar.max = this.left.size;
+                    this.observer = new PerformanceObserver((list) => list.getEntries().forEach((entry) => this.log_file(entry)));
+                    this.observer.observe({ type: "resource", buffered: true });
+                    this.on_fault = (ev) => this.log_fault(ev);
+                    window.addEventListener("error", this.on_fault, true); // a file's error does not bubble
+                    window.addEventListener("unhandledrejection", this.on_fault);
+                    this.log_line(performance.getEntriesByType("navigation")[0].responseStart, "the page's first byte");
+                    this.clock = setInterval(() => this.show_line(), 500);
+                }
+
+                show_line() {
+                    const [fault = this.script_fault] = this.failures.values();
+                    this.line.classList.toggle("fault", fault !== "");
+                    if (fault) {
+                        this.line.textContent = `${fault}. Reload the page`;
+                        return;
+                    }
+
+                    const [awaited] = this.left;
+                    if (awaited !== this.awaited) {
+                        this.awaited = awaited;
+                        this.awaited_since = performance.now();
+                    }
+                    const seconds = Math.floor((performance.now() - this.awaited_since) / 1000);
+                    this.line.textContent = `${this.short_name(awaited)}${seconds >= 2 ? `  ${seconds} s` : ""}`;
+                }
+
+                short_name(url) {
+                    return url.replace(new URL("files/current/", location.href).href, "").replace(location.origin, "");
+                }
+
+                log_line(end_ms, text) {
+                    this.log.push(`${(end_ms / 1000).toFixed(2).padStart(6)} s  ${text}`);
+                }
+
+                finish_part(name) {
+                    this.left.delete(name);
+                    this.bar.value = this.bar.max - this.left.size;
+                }
+
+                log_file(entry) {
+                    const expected = this.files.includes(entry.name);
+                    const ok = entry.responseStatus >= 200 && entry.responseStatus < 400; // 0: no reply came
+                    const status = `HTTP status ${entry.responseStatus || "none"}`;
+                    if (ok) {
+                        this.finish_part(entry.name);
+                        this.failures.delete(entry.name);
+                    } else if (expected) this.failures.set(entry.name, `${this.short_name(entry.name)} failed, ${status}`);
+
+                    const took = `${Math.round(entry.duration)} ms`.padStart(8);
+                    const size = `${(entry.encodedBodySize / 1024).toFixed(1)} KB`.padStart(9);
+                    const note = ok ? "" : `  FAILED, ${status}`;
+                    const place = expected ? "" : "  not in the preload list";
+                    this.log_line(entry.responseEnd, `${took} ${size}  ${this.short_name(entry.name)}${note}${place}`);
+                }
+
+                finish_step(step, end_ms = performance.now()) {
+                    this.finish_part(step);
+                    this.log_line(end_ms, step);
+                }
+
+                log_fault(ev) {
+                    const url = ev.target?.src ?? ev.target?.href;
+                    if (!url) this.script_fault = String(ev.reason ?? ev.message);
+                    this.log_line(performance.now(), url ? `failed: ${this.short_name(url)}` : this.script_fault);
+                }
+
+                watch_gravity(gravity) {
+                    const shadow = gravity.shadow;
+                    shadow.addEventListener("ws_open", (ev) => this.finish_step("socket", ev.detail.time - performance.timeOrigin), { once: true, capture: true });
+                    shadow.addEventListener("ws_closed", () => this.close(), { once: true, capture: true });
+                    shadow.addEventListener("xml", () => this.finish_step("first frame"), { once: true, capture: true });
+                    // the lines' view: from there on the page shows its own progress of a long read
+                    const drawn = new MutationObserver(async () => {
+                        const lines = shadow.querySelector("scrollninja");
+                        if (!lines?.view) return;
+                        drawn.disconnect();
+                        await lines.view;
+                        if (this.failures.size) return; // the line names the file
+                        this.finish_step("first screen");
+                        this.close();
+                    });
+                    drawn.observe(shadow, { childList: true, subtree: true });
+                }
+
+                close() {
+                    clearInterval(this.clock);
+                    this.observer.disconnect();
+                    window.removeEventListener("error", this.on_fault, true);
+                    window.removeEventListener("unhandledrejection", this.on_fault);
+                    console.info(this.log.join("\n"));
+                    this.section.remove();
+                }
+            }
+            const page_load = new PageLoad(document.getElementById("page_load"));
+        </script>
+        <script src="files/current/Q.js"></script>
+        <link rel="stylesheet" href="files/current/main.css" />
+        <link rel="stylesheet" href="files/current/color-scheme.css" />
+        <link rel="stylesheet" href="files/current/css/glitch-text.css" />
+        <section class="viewport" id="viewport" xmlns=""></section>
+        <script type="module">
+            Q.catchEvents(document); // for debug purposes, report unhandled events
+            import Gravity from "./files/current/gravity.js";
+            import { report_error } from "./files/current/render/modal.js";
+            import { loaded } from "./files/current/lib/words.js";
+
+            await loaded;
+            page_load.finish_step("catalogs");
+
+            window["gravity"] = new Gravity(ws_url.href, Q`#viewport`, await socket_worker);
+            page_load.watch_gravity(gravity);
+
+            Q`#viewport`.A({
+                "disabled_viewport:change": function ([new_value, old_value]) {
+                    if (new_value) {
+                        this.classList.add("disabled-viewport");
+                        Q`body`.A`<div class="glitch" data-text="${new_value}">${new_value}</div>`;
+                        Q`body`();
+                    }
+                },
+                "change:code": function (ev) {
+                    // 1006: no server behind the proxy; any other code came from journal.py itself
+                    if (ev.detail[0] !== "1006") return;
+                    if (gravity.shadow.querySelector('error[title="Launch it"]')) return;
+                    report_error(gravity.shadow, "Launch it", "make start");
+                },
+            });
+        </script>
+    </body>
+</html>

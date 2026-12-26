@@ -1,0 +1,12 @@
+# Call patterns to suppress from code_analyzer output.
+# Glob syntax (fnmatch): * matches anything, ? matches one char.
+# One pattern per line. Applies to both simple calls (log) and dotted calls (log.debug).
+
+# Logging — universal noise
+log.*
+self.log.*
+logging.*
+
+# Debug/trace utilities
+stackprinter.*
+pprint.*

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#000" stroke-width="1">
+  <!-- file-text drawn for 18px: every straight line fills whole pixels, so it is sharp at that size and blurred at another; the opening is 2 pixels: 1 reads as closed -->
+  <path d="M3 1.5H11.5L14.5 4.5V16.5H3.5V4"/>
+  <path d="M6 7.5H12M6 10.5H12M6 13.5H10"/>
+</svg>

@@ -1,0 +1,230 @@
+/* Journalist's tag → component/render rules, loaded by gravity.js after Gannet's
+   gravity.css. */
+
+/* journalist (journal.html): app/journalist/journalist.py's VDOM shape. */
+journalist {
+    --render: url("render/journalist.js") JournalistRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist > bar,
+journalist options {
+    --render: url("render/div.js") DivView;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist dropdown {
+    --render: url("render/journalist.js") DropdownRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+/* the source list: thousands of values, rows only for what is on screen (Gannet's
+   RowWindow on the server, its WindowList here) */
+journalist dropdown[name="source"] > options {
+    --render: url("render/window-list.js") WindowList;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist export {
+    --render: url("render/journalist.js") ExportRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist toggle {
+    --render: url("render/journalist.js") ToggleRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist > histogram {
+    --render: url("render/journalist.js") HistogramRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist histogram channel {
+    --render: url("render/null.js") NullView;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist > searchbar {
+    --render: url("render/div.js") DivView;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist search {
+    --render: url("render/journalist.js") SearchRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist search > regex,
+journalist search > close {
+    --render: url("render/null.js") NullView;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist position {
+    --render: url("render/journalist.js") PositionRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist detail {
+    --render: url("render/journalist.js") DetailRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist detail > catalog,
+journalist detail > field,
+journalist detail > close {
+    --render: url("render/null.js") NullView;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist help {
+    --render: url("render/journalist.js") HelpRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist help section,
+journalist help point,
+journalist help about,
+journalist help line {
+    --render: url("render/null.js") NullView;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist tab {
+    --render: url("render/journalist.js") TabRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+/* the channel form's heading and notes */
+journalist panel.Form > label {
+    --render: url("render/label.js") Label;
+    --component: url("com/base.js") BaseComponent;
+}
+
+/* its save: [Save | ▾] */
+journalist panel.Form > option_button {
+    --button-style: flat;
+    --nav: stop;
+}
+
+journalist > backdrop {
+    --render: url("render/journalist.js") BackdropRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist tabs {
+    --render: url("render/div.js") DivView;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist opt {
+    --render: url("render/journalist.js") OptRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist chips {
+    --render: url("render/journalist.js") ChipsRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist chip {
+    --render: url("render/journalist.js") ChipRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist > squares {
+    --render: url("render/div.js") DivView;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist > squares > level {
+    --render: url("render/journalist.js") LevelSectionRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist > squares channel {
+    --render: url("render/journalist.js") ChannelSquareRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+/* a square's [...]: opens its menu= */
+journalist > squares channel > action {
+    --render: url("render/journalist.js") SquareMenuButton;
+    --component: url("com/base.js") BaseComponent;
+}
+
+/* a raised hand: a note waits for the owner's approval */
+journalist > squares channel > action.approval {
+    --render: url("render/toolbar-button.js") ToolbarButtonRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+/* what may be done to the open channel, in its window; the choices of a note that waits; a square's
+   delete, to be confirmed */
+journalist dropdown > action,
+journalist > notes > panel.Form > action,
+journalist > squares channel > action.confirm {
+    --render: url("render/journalist.js") TabRender;
+    --component: url("com/base.js") BaseComponent;
+    --nav: stop;
+}
+
+journalist > notes {
+    --render: url("render/journalist.js") NotesRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist > notes > action {
+    --render: url("render/journalist.js") CopyUrlRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist > notes > note {
+    --render: url("render/journalist.js") NoteRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist > notes > note > opt {
+    --render: url("render/journalist.js") NoteChoiceRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist > notes > close {
+    --render: url("render/toolbar-button.js") ToolbarButtonRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist scrollninja {
+    --ninja-paint: url("render/journalist.js") JournalRowPainter;
+}
+
+/* KeyNav stops (Gannet lib/key_nav.js): the bar's buttons and choices, the search
+   field; an open dropdown holds the arrows inside it, and what is typed goes to its
+   filter. Typed with no dropdown open: the server's, the search bar. */
+journalist filter {
+    --render: url("render/journalist.js") FilterRender;
+    --component: url("com/base.js") BaseComponent;
+}
+
+journalist dropdown,
+journalist filter,
+journalist opt,
+journalist tab,
+journalist chip,
+journalist toggle,
+journalist search {
+    --nav: stop;
+}
+
+/* a channel's row; a level's opens and closes by the mouse */
+journalist > treegrid row[type="channel"],
+journalist > squares > level,
+journalist > squares channel {
+    --nav: stop;
+}
+
+journalist dropdown[open="1"] {
+    --nav-scope: 1;
+    --nav-type: sink;
+}

@@ -1,0 +1,16 @@
+[Unit]
+Description=journalist — systemd journal viewer in the browser
+Requires=journalist.socket
+
+[Service]
+SyslogIdentifier=%N
+WorkingDirectory=@APP@
+# JOURNALIST_RAM_SEARCH=auto|off|<MiB> (ram_index.py), with the address make install keeps there
+EnvironmentFile=-@ROOT@/.env
+# free-threaded Python, the GIL off: load.py's workers read the journal's files on as many
+# cores (systemd's binding does not declare itself GIL-free; each of its Readers stays on one thread)
+Environment=PYTHON_GIL=0
+# free-threaded objects live in mimalloc's heaps: freed pages back to the system at once
+Environment=MIMALLOC_PURGE_DELAY=0
+# journalist.source at WARNING: its line per search lands in the journal it searches, a new match
+ExecStart=@GANNET@/.venv-t/bin/python3 journal.py --static @GANNET@/gannet/js --static @APP@/../http/static --idle-exit 600 --log_level INFO --log WARNING gannet.websocket gannet.check journalist.source --log INFO __main__

@@ -1,0 +1,9 @@
+[Unit]
+Description=journalist — systemd journal viewer in the browser, started by the first request
+
+[Socket]
+ListenStream=@BIND@:@PORT@
+FreeBind=true
+
+[Install]
+WantedBy=sockets.target

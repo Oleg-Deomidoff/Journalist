@@ -1,0 +1,1940 @@
+/* Journalist: the bar on top, the lines fill the rest. */
+.App:has(> .JournalistRender) {
+    max-width: none;
+    height: 100%;
+}
+
+.JournalistRender.Component {
+    display: flex;
+    flex-direction: column;
+    /* terminal palette for ansi.js: 0–7 normal, 8–15 bright */
+    --ansi-0: #3a3a3a; --ansi-1: #e06c75; --ansi-2: #98c379; --ansi-3: #e5c07b;
+    --ansi-4: #61afef; --ansi-5: #c678dd; --ansi-6: #56b6c2; --ansi-7: #c8c8c8;
+    --ansi-8: #6a6a6a; --ansi-9: #ff7b86; --ansi-10: #b5e890; --ansi-11: #ffd98a;
+    --ansi-12: #82c4ff; --ansi-13: #e09cf5; --ansi-14: #7fd8e3; --ansi-15: #ffffff;
+    --ansi-default-fg: #c8c8c8;
+    --ansi-default-bg: #141414;
+    --corner-left: 0.6em;
+    --corner-width: 9em; /* the time corner's, until journalist.js measures it */
+    --corner-end: calc(var(--corner-left) + var(--corner-width) + 16px); /* past it, a gap after */
+    position: relative;
+    height: 100%;
+    min-height: 0;
+    color: #c8c8c8;
+    background: #141414;
+}
+
+.JournalistRender > .bar {
+    position: relative;
+    z-index: 45; /* over the backdrop: its buttons stay clickable */
+    display: flex;
+    gap: 2ch;
+    align-items: baseline;
+    padding: 0.3em 2em 0.3em var(--corner-end); /* left: past the corner; right: the live square's place */
+    border-bottom: 1px solid #333;
+}
+
+/* the histogram: a strip over the lines, the lines on screen marked */
+.JournalistRender > .HistogramRender {
+    --histogram-error: #e06c75;
+    --histogram-warning: #e5c07b;
+    --histogram-rest: #4f6f8f;
+    --histogram-swept: rgba(122, 162, 247, 0.22);
+    --histogram-hit: #7aa2f7;
+    position: relative;
+    height: 36px;
+    flex: none;
+    overflow: hidden; /* the marked span at the very end is still 2px wide: inside, not past the edge */
+    border-bottom: 1px solid #333;
+    background: #101010;
+}
+
+.histogram-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: pointer;
+}
+
+.histogram-shown {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    pointer-events: none;
+    background: rgba(255, 255, 255, 0.12);
+    border-left: 1px solid #bbb;
+    border-right: 1px solid #bbb;
+}
+
+/* every text field at the page's size, not the browser's ~13 px for inputs: the search,
+   the dropdowns' filter, the time picker's clocks */
+.JournalistRender input,
+.JournalistRender select,
+.JournalistRender textarea {
+    font-size: inherit;
+}
+
+/* the search bar: a second row under the bar, while search is open */
+.JournalistRender > .searchbar {
+    display: flex;
+    align-items: center;
+    gap: 1ch;
+    padding: 0.3em 0.6em 0.3em var(--corner-end);
+    border-bottom: 1px solid #333;
+    background: #181818;
+}
+
+.JournalistRender > .searchbar .search-input {
+    width: min(40em, 60vw);
+}
+
+.key-label {
+    color: #777;
+    font-size: 0.85em;
+    margin-right: 0.4ch;
+}
+
+.accel-label {
+    opacity: 0.6; /* its tab's own colour, dimmed: reads on the selected tab too */
+    margin-right: 0.6ch;
+}
+
+.accel-label:empty,
+.key-label:empty {
+    display: none;
+}
+
+/* the body: tabs, then the filter (first in the node order: kept across rebuilds),
+   then the options, the only part that scrolls */
+.dropdown-body > .tabs {
+    order: -1;
+}
+
+.dropdown-body > .FilterRender {
+    margin-bottom: 0.4em;
+}
+
+.dropdown-body > .FilterRender > .dropdown-filter {
+    width: min(20rem, 100%);
+}
+
+.ToggleRender {
+    cursor: pointer;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 0.8ch;
+    border: 1px solid #444;
+    border-radius: 3px;
+    white-space: nowrap;
+}
+
+/* SELECTION (JournalistRender._offer_search): the search a selection on one line offers */
+.select-search {
+    position: absolute;
+    z-index: 60; /* over a line's detail (50) too */
+    cursor: pointer;
+    padding: 0.1em 0.8ch;
+    border: 1px solid #555;
+    border-radius: 3px;
+    white-space: nowrap;
+    background: #2a2a2a;
+    box-shadow: 0 0.2em 0.8em rgba(0, 0, 0, 0.5);
+}
+
+/* how a search runs, on the selection's button: RAM green, scan grey; its title says the rest */
+.search-mode {
+    margin-left: 0.8ch;
+    padding: 0 0.6ch;
+    border-radius: 3px;
+    font-size: 0.85em;
+    white-space: nowrap;
+    cursor: help;
+    color: #888;
+    border: 1px solid #444;
+}
+
+.select-search .search-mode {
+    margin: 0 0.8ch 0 0;
+}
+
+.search-mode[data-mode="ram"] {
+    color: #7c7;
+    border-color: #3a5a3a;
+}
+
+.search-mode:empty {
+    display: none;
+}
+
+/* the search bar's RAM switch, its last item, at the right end: green while on, grey otherwise */
+.ToggleRender[data-name="ram"] {
+    margin-left: auto;
+    align-self: stretch;
+    color: #888;
+    font-size: 0.9em;
+}
+
+.ToggleRender[data-name="ram"][data-on="1"] {
+    color: #7c7;
+    border-color: #3a5a3a;
+    background: none;
+}
+
+/* loading: the share held fills the RAM switch's background from the left (after the rules above) */
+.ToggleRender[data-loading="1"],
+.ToggleRender[data-on="1"][data-loading="1"] {
+    background: linear-gradient(to right, #2d4a2d var(--fill), transparent var(--fill));
+}
+
+/* on: pressed as an open dropdown's button is */
+.ToggleRender[data-on="1"] {
+    background: #2a2a2a;
+}
+
+/* F1: the lines and their strip, the grid of channels, or their squares */
+.JournalistRender:not([data-dashboard="log"]) > .ScrollNinjaRender.Component,
+.JournalistRender:not([data-dashboard="log"]) > .HistogramRender,
+.JournalistRender:not([data-dashboard="channels"]) > .TreeGrid.Component,
+.JournalistRender:not([data-dashboard="squares"]) > .squares {
+    display: none;
+}
+
+/* the grid in the page's own dark */
+.JournalistRender > .TreeGrid.Component {
+    --grid-bg: #181818;
+    --grid-attr-bg: #141414;
+    --grid-line: #2a2a2a;
+    --grid-hover-bg: #242424;
+    --grid-hover-label-bg: #2a2a2a;
+    --tree-label-min: 24ch;
+    --tree-col-min: 16ch; /* mark_sorted, whole */
+    isolation: isolate; /* its header stays under the open bar */
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    color: #c8c8c8;
+    background-image: none;
+    border-radius: 0;
+}
+
+/* bar, header: whole pixels of the screen each, as TreeGrid's rows are, so every row's icon starts on one */
+.JournalistRender[data-dashboard="channels"] > .bar {
+    box-sizing: border-box;
+    height: round(up, 2.1em, var(--device-px));
+}
+
+.JournalistRender > .TreeGrid > .tree-header {
+    box-sizing: border-box;
+    height: round(up, 1.8em, var(--device-px));
+}
+
+.JournalistRender > .TreeGrid .tree-type {
+    display: none; /* "(channel)": every row is one, or a level */
+}
+
+/* the open channel's row: white, bold; the colours are the status's */
+.JournalistRender > .TreeGrid .tree-row:has(> [data-chosen="1"]) :is(.tree-title, .tree-attr) {
+    color: #fff;
+}
+
+.JournalistRender .tree-row:has(> [data-chosen="1"]) .tree-label {
+    box-shadow: inset 3px 0 0 #aaa;
+}
+
+/* a level's colour (channels.db3 levels.color): its own row alone */
+.JournalistRender .tree-row:has(> [data-tone="red"]) .tree-label {
+    box-shadow: inset 3px 0 0 #e06c75;
+}
+
+.JournalistRender .tree-row:has(> [data-tone="yellow"]) .tree-label {
+    box-shadow: inset 3px 0 0 #e5c07b;
+}
+
+.JournalistRender .tree-row:has(> [data-tone="blue"]) .tree-label {
+    box-shadow: inset 3px 0 0 #61afef;
+}
+
+/* a channel's status (channel_lines.py compose_status): the most severe level of its last 24 hours.
+   emerg to err red, warning amber, good green, the rest grey */
+.JournalistRender .tree-row,
+.OptRender,
+.ChannelSquareRender,
+.DropdownRender[data-kind="channel"] {
+    --status: #777;
+}
+
+.JournalistRender .tree-row:has(> :is([data-tone="emerg"], [data-tone="alert"], [data-tone="crit"], [data-tone="err"])),
+:is(.OptRender, .ChannelSquareRender, .DropdownRender):is([data-status="emerg"], [data-status="alert"], [data-status="crit"], [data-status="err"]) {
+    --status: #f0525f;
+}
+
+.JournalistRender .tree-row:has(> [data-tone="warning"]),
+:is(.OptRender, .ChannelSquareRender, .DropdownRender)[data-status="warning"] {
+    --status: #ffb02e;
+}
+
+.JournalistRender .tree-row:has(> [data-tone="good"]),
+:is(.OptRender, .ChannelSquareRender, .DropdownRender)[data-status="good"] {
+    --status: #5fd35f;
+}
+
+.JournalistRender .tree-row:has(> :is([data-tone="emerg"], [data-tone="alert"], [data-tone="crit"], [data-tone="err"], [data-tone="warning"], [data-tone="good"], [data-tone="notice"], [data-tone="info"], [data-tone="debug"])) .tree-label {
+    box-shadow: inset 6px 0 0 var(--status);
+}
+
+/* its stripe beside the text, not under it */
+.JournalistRender .OptRender[data-status]:not([data-status=""]) {
+    padding-left: 12px;
+    box-shadow: inset 6px 0 0 var(--status);
+}
+
+/* the squares: the built-in channels in a row of their own, then a section per level.
+   --level: its colour, a square's its status; a square with new lines has it at full strength, a quiet one dim */
+.JournalistRender > .squares {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 10px;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0.8em 0.6em;
+    scrollbar-color: #555 #1c1c1c;
+}
+
+.LevelSectionRender {
+    --level: #8a8a8a;
+}
+
+.ChannelSquareRender {
+    --level: var(--status);
+}
+
+.LevelSectionRender[data-color="red"] {
+    --level: #e06c75;
+}
+
+.LevelSectionRender[data-color="yellow"] {
+    --level: #e5c07b;
+}
+
+.LevelSectionRender[data-color="blue"] {
+    --level: #61afef;
+}
+
+.LevelSectionRender {
+    flex: 0 0 100%;
+    min-width: 0;
+    position: relative; /* its drop ring's box */
+}
+
+.LevelSectionRender.drop-over {
+    background: color-mix(in srgb, var(--level) 18%, transparent);
+}
+
+.LevelSectionRender.drop-over > .level-head {
+    background: color-mix(in srgb, var(--level) 30%, #1c1c1c);
+}
+
+.ChannelSquareRender.carried {
+    opacity: 0.4;
+}
+
+.level-head {
+    display: flex;
+    align-items: baseline;
+    gap: 1ch;
+    padding: 0.2em 0.8ch;
+    cursor: pointer;
+    background: #1c1c1c;
+    box-shadow: inset 3px 0 0 var(--level);
+}
+
+.level-head:hover {
+    background: #242424;
+}
+
+.level-title::after {
+    content: "▾";
+    display: inline-block;
+    margin-left: 0.8ch;
+    color: #888;
+}
+
+.LevelSectionRender[data-open="0"] .level-title::after {
+    transform: rotate(-90deg);
+}
+
+.level-count {
+    margin-left: auto;
+    color: #888;
+}
+
+.level-squares {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding-top: 10px;
+}
+
+.level-squares:empty,
+.LevelSectionRender[data-open="0"] > .level-squares {
+    display: none;
+}
+
+.ChannelSquareRender {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    width: 150px;
+    height: 150px;
+    padding: 8px 10px;
+    overflow: hidden;
+    cursor: pointer;
+    border-radius: 3px;
+    border: 1px solid color-mix(in srgb, var(--level) 35%, #141414);
+    background: color-mix(in srgb, var(--level) 10%, #141414);
+}
+
+.ChannelSquareRender[data-active="1"] {
+    color: #fff;
+    border-color: var(--level);
+    background: color-mix(in srgb, var(--level) 45%, #141414);
+}
+
+.ChannelSquareRender:hover {
+    border-color: #ddd;
+}
+
+/* the channel the page has open: green, as in F2 */
+.ChannelSquareRender[data-current="1"] .square-title {
+    color: #fff;
+    font-weight: 700;
+}
+
+/* one bar along the square's top, out of its padding (8px 10px) to the corner: the title, the hand and
+   the [...] on one middle line */
+.square-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.5ch;
+    height: 24px;
+    margin: -8px -10px 0 0;
+}
+
+.square-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.5ch;
+    margin-left: auto;
+}
+
+.square-actions > .action.confirm {
+    margin-right: 10px; /* the square's padding: the corner is the [...]'s */
+}
+
+/* a square's [...], itself a square, in its top right corner, its two inner sides drawn;
+   blue: the channel has notes */
+.square-actions > .action.dots {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border: solid rgba(255, 255, 255, 0.25); /* seen on every status colour */
+    border-width: 0 0 1px 1px;
+    border-radius: 0 2px 0 3px;
+    color: #aaa;
+    font-weight: 700;
+}
+
+/* drawn, no character: each browser takes the glyph from another font, at another height */
+.square-actions > .action.dots::before {
+    --dot: round(3px, var(--device-px, 1px));
+    --step: round(5px, var(--device-px, 1px));
+    content: "";
+    width: var(--dot);
+    height: var(--dot);
+    background: currentColor;
+    box-shadow: calc(-1 * var(--step)) 0, var(--step) 0;
+}
+
+.square-actions > .action.dots.with-notes {
+    color: #9cc7f0;
+}
+
+.square-actions > .action.dots:hover {
+    color: #fff;
+    background: #444;
+}
+
+.ChannelSquareRender[data-archived="1"] {
+    opacity: 0.7;
+}
+
+.ChannelSquareRender[data-archived="1"] :is(.square-chart, .square-total) {
+    visibility: hidden;
+}
+
+/* its menu, Gannet's, in the page's dark */
+.context_menu {
+    min-width: 0; /* narrower than a square: the first column's stays right under its button */
+    border-color: #444;
+    background: #1c1c1c;
+    color: #ddd;
+}
+
+.context_menu .menu-action::before {
+    width: 22px;
+    height: 22px;
+}
+
+.context_menu .menu-action:is(:hover, :focus-visible) {
+    background: #333;
+}
+
+/* an archived channel's row */
+.JournalistRender .tree-label > .action.restore {
+    flex: none;
+    width: auto;
+    height: auto;
+    margin-left: auto;
+    padding: 0 0.8ch;
+    color: #9cc7f0;
+}
+
+.JournalistRender .tree-label > .action.restore::before {
+    content: "restore";
+}
+
+.JournalistRender .tree-label > .action.restore:hover {
+    color: #fff;
+}
+
+/* a channel's notes: beside its name, on its row */
+.JournalistRender .action.notes {
+    flex: none;
+    box-sizing: border-box;
+    width: 22px;
+    height: 22px;
+    margin: -3px 0; /* a line's height stays the text's */
+    border: 3px solid transparent;
+    background: #9cc7f0;
+    background-clip: content-box;
+    -webkit-mask: url("../assets/glyphs/file-text-18px.svg") center / 18px no-repeat;
+    mask: url("../assets/glyphs/file-text-18px.svg") center / 18px no-repeat;
+}
+
+.JournalistRender .action.notes:hover {
+    background-color: #fff;
+}
+
+/* a raised hand, in the notes' place in the grid: a note there waits for the owner's approval */
+.JournalistRender .action.approval {
+    flex: none;
+    box-sizing: border-box;
+    width: 22px;
+    height: 22px;
+    min-width: 0;
+    margin: -3px 0;
+    padding: 0;
+    border: none;
+    background: #ffd166;
+    -webkit-mask: url("../assets/glyphs/hand.svg") center / 22px no-repeat;
+    mask: url("../assets/glyphs/hand.svg") center / 22px no-repeat;
+    cursor: pointer;
+}
+
+.JournalistRender .action.approval:hover {
+    background-color: #fff;
+}
+
+/* in the grid: a column of its own at the label's right end, clear of the longest name; the box is
+   the row's inside, the drawing placed in it by whole pixels of the screen */
+.JournalistRender .tree-label > .action:is(.notes, .approval) {
+    --icon-size: round(20px, var(--device-px)); /* the hand: the largest the next row's opaque label does not cut */
+    --icon-inset: round(calc((var(--tree-row-px) - var(--icon-size)) / 2 - 0.5px), var(--device-px));
+    order: 1; /* right of the number */
+    align-self: stretch;
+    width: round(22px, var(--device-px));
+    height: auto;
+    margin: 0 0 0 auto;
+    border: none;
+    background-clip: border-box;
+    -webkit-mask-size: var(--icon-size);
+    mask-size: var(--icon-size);
+    -webkit-mask-position: round(calc((22px - var(--icon-size)) / 2), var(--device-px)) var(--icon-inset);
+    mask-position: round(calc((22px - var(--icon-size)) / 2), var(--device-px)) var(--icon-inset);
+}
+
+.JournalistRender .tree-label > .action.notes {
+    --icon-size: round(18px, var(--device-px));
+}
+
+@media (min-resolution: 1.2dppx) and (max-resolution: 1.35dppx) {
+    .JournalistRender .tree-label > .action.notes {
+        --icon-size: calc(22 * var(--device-px));
+        -webkit-mask-image: url("../assets/glyphs/file-text-22px.svg");
+        mask-image: url("../assets/glyphs/file-text-22px.svg");
+    }
+}
+
+.JournalistRender .tree-label:has(> .action:is(.notes, .approval)) > .tree-badge {
+    margin-right: 1rem;
+}
+
+/* a channel's number: after its title, so the titles start on one line; a level's badge, its count, stays in the corner */
+.JournalistRender .tree-row[data-children="0"] .tree-badge {
+    position: static;
+    font-size: 0.85em;
+    color: #777;
+}
+
+.square-title {
+    padding-top: 2px; /* its letters are drawn 1px above their line's middle */
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.square-figure {
+    margin-top: 8px; /* under the title's bar as the total is over the square's bottom line: its padding */
+    display: flex;
+    align-items: baseline;
+    gap: 0.6ch;
+    white-space: nowrap;
+}
+
+.square-count {
+    font-size: 1.9em;
+    line-height: 1.3;
+}
+
+.square-unit,
+.square-total {
+    font-size: 0.85em;
+    opacity: 0.75;
+}
+
+.square-chart {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    margin: 4px 0;
+    background: #141414; /* a red bar reads on a green square */
+}
+
+/* a bar: its own hour's level, history; the square's border and background: the status now */
+.bars-calm {
+    fill: #888;
+}
+
+.bars-good {
+    fill: #5fd35f;
+}
+
+.bars-warning {
+    fill: #ffb02e;
+}
+
+.bars-alarm {
+    fill: #f0525f;
+}
+
+/* F2, the channel on screen: its status */
+.DropdownRender[data-kind="channel"]:not([data-status=""]) > .dropdown-button {
+    color: color-mix(in srgb, var(--status) 75%, #fff);
+    border-color: var(--status);
+}
+
+.JournalistRender > .ScrollNinjaRender.Component {
+    flex: 1;
+    min-height: 0;
+    background: none;
+    padding: 0 0.6em;
+    border-bottom: 2px solid transparent;
+}
+
+/* live: following the tail of a journal that still grows (no end bound behind
+   us) — a slowly blinking red square, top right */
+.JournalistRender.Component[data-live="1"]:has(> .ScrollNinjaRender[data-follow="1"])::after {
+    content: "";
+    position: absolute;
+    top: 0.55em;
+    right: 0.8em;
+    width: 0.8em;
+    height: 0.8em;
+    background: #e03030;
+    border-radius: 2px;
+    animation: journalist-live 2s ease-in-out infinite;
+}
+
+@keyframes journalist-live {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.2; }
+}
+
+/* following the tail */
+.JournalistRender > .ScrollNinjaRender.Component[data-follow="1"] {
+    border-bottom-color: var(--color-primary-3);
+}
+
+.ChipsRender .chips-title {
+    color: #777;
+    margin-right: 1ch;
+}
+
+.ChipsRender .chips-title:empty {
+    display: none; /* no title: no margin standing in for one */
+}
+
+.bar .ChipsRender,
+.bar .chips-list {
+    display: inline-flex;
+    gap: 0.4ch;
+    align-items: baseline;
+}
+
+/* dropdown: a button; its window floats over the lines, spanning the bar */
+.dropdown-button {
+    cursor: pointer;
+    padding: 0 0.8ch;
+    border: 1px solid #444;
+    border-radius: 3px;
+    white-space: nowrap;
+}
+
+.DropdownRender[data-open="1"] > .dropdown-button {
+    background: #2a2a2a;
+}
+
+.dropdown-window {
+    position: absolute;
+    top: calc(100% + 0.3em);
+    max-width: calc(100vw - 16px); /* DropdownRender shifts it inside the window */
+    overflow: auto;
+    left: 0.6em;
+    right: 0.6em;
+    z-index: 50;
+    max-height: 70vh;
+    display: flex;
+    flex-direction: column;
+    background: #1c1c1c;
+    border: 1px solid #444;
+    border-radius: 4px;
+    box-shadow: 0 0.5em 2em rgba(0, 0, 0, 0.6);
+}
+
+.dropdown-head {
+    display: flex;
+    gap: 1ch;
+    align-items: center;
+    padding: 0.4em 0.6em;
+    border-bottom: 1px solid #333;
+}
+
+.dropdown-filter {
+    flex: 0 1 20rem;
+    background: #111;
+    color: #ddd;
+    border: 1px solid #444;
+    padding: 0.15em 0.5ch;
+}
+
+.backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+}
+
+.dropdown-body > .tabs {
+    display: flex;
+    gap: 0.4ch;
+    margin-bottom: 0.4em;
+}
+
+.TabRender {
+    cursor: pointer;
+    padding: 0 0.8ch;
+    border: 1px solid #666;
+    border-radius: 3px;
+    color: #ccc;
+}
+
+.TabRender:hover {
+    background: #2a2a2a;
+}
+
+.TabRender[data-on="1"] {
+    color: #eee;
+    background: var(--color-primary-4);
+}
+
+/* clear: an action that resets, not a tab — red, set apart at the row's end */
+.TabRender[data-name="clear"] {
+    margin-left: 1.5em;
+    border-color: #e06c75;
+    color: #e06c75;
+}
+
+.TabRender[data-name="clear"]:hover {
+    color: #141414;
+    background: #e06c75;
+}
+
+/* what may be done to the open channel: right of the filter */
+.DropdownRender[data-kind="channel"] .dropdown-body:has(> .action) {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 0.4em 0.6em;
+}
+
+.DropdownRender[data-kind="channel"] .dropdown-body:has(> .action) > .FilterRender {
+    flex: 0 1 20rem;
+    margin-bottom: 0;
+}
+
+.DropdownRender[data-kind="channel"] .dropdown-body:has(> .action) .dropdown-filter {
+    box-sizing: border-box;
+    width: 100%;
+}
+
+.DropdownRender[data-kind="channel"] .dropdown-body:has(> .action) > .options {
+    flex: 1 0 100%;
+}
+
+/* a note of the open channel waits for the owner's approval: the raised hand after the title */
+.DropdownRender[data-kind="channel"] .action.waiting {
+    display: flex;
+    align-items: center;
+}
+
+.DropdownRender[data-kind="channel"] .action.waiting::after {
+    content: "";
+    width: 18px;
+    height: 18px;
+    margin: -3px 0 -3px 0.6ch; /* the button's height stays the text's */
+    background: #ffd166;
+    -webkit-mask: url("../assets/glyphs/hand.svg") center / 18px no-repeat;
+    mask: url("../assets/glyphs/hand.svg") center / 18px no-repeat;
+}
+
+.action.confirm {
+    border-color: #e06c75;
+    color: #e06c75;
+}
+
+.action.confirm:hover {
+    color: #141414;
+    background: #e06c75;
+}
+
+.dropdown-progress {
+    margin-left: auto;
+    color: #a98;
+}
+
+.dropdown-body {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0.4em 0.6em;
+}
+
+.dropdown-body > .options {
+    min-height: 0;
+    overflow-y: auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+    gap: 0.1em 1.5ch;
+}
+
+.OptRender {
+    display: flex;
+    gap: 1ch;
+    cursor: pointer;
+    padding: 0 0.5ch;
+    border-radius: 3px;
+    color: #aaa;
+}
+
+.OptRender:hover {
+    background: #2a2a2a;
+}
+
+.OptRender .opt-title {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.OptRender .opt-count {
+    color: #777;
+    font-variant-numeric: tabular-nums;
+}
+
+.OptRender[data-empty="1"] {
+    color: #555;
+}
+
+/* the folded values (session-*.scope): a summary row, nothing to pick */
+.OptRender[data-kind="group"] {
+    cursor: default;
+    font-style: italic;
+}
+
+.OptRender[data-kind="group"]:hover {
+    background: none;
+}
+
+/* the source list (WindowList): its own scroller, the options' columns, every row one height —
+   it counts the grid's columns; capped so a compact bar's block layout cannot unroll it */
+.dropdown-body > .WindowList {
+    display: block; /* not the options grid: its one child is the rows' box */
+    min-height: 0;
+    max-height: 60vh;
+    overflow-y: auto;
+}
+
+.dropdown-body > .WindowList > .window-rows {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+    column-gap: 1.5ch;
+}
+
+.dropdown-body > .WindowList > .window-rows > :first-child {
+    grid-column-start: var(--first-column);
+}
+
+.OptRender[data-on="1"] {
+    color: #eee;
+    background: var(--color-primary-4);
+}
+
+.OptRender[data-on="1"] .opt-count {
+    color: #cde;
+}
+
+.ChipRender {
+    cursor: pointer;
+    padding: 0 0.5ch;
+    border-radius: 3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #888;
+}
+
+.ChipRender:hover {
+    background: #2a2a2a;
+}
+
+.ChipRender[data-on="1"] {
+    color: #eee;
+    background: var(--color-primary-4);
+}
+
+/* the bar's chip (F7 only filtered): a bordered button like its neighbours, pressed as an
+   open dropdown's is — not the lists' selected fill */
+.bar .ChipRender {
+    padding: 0 0.8ch;
+    border: 1px solid #444;
+}
+
+.bar .ChipRender[data-on="1"] {
+    color: #eee;
+    background: #2a2a2a;
+    border-color: #666;
+}
+
+/* syslog priority: 0 emerg .. 7 debug */
+.JournalRowRender .col-ts { color: #6a8; }
+
+/* the visible rows' shared time, over the bar's reserved left edge */
+.time-corner {
+    position: absolute;
+    top: 0.3em;
+    left: var(--corner-left);
+    font-family: monospace;
+    line-height: 1.6;
+    color: #6a8;
+    white-space: nowrap;
+}
+
+/* which machine: before the date, brighter */
+.corner-host {
+    margin-right: 1ch;
+    color: #ddd;
+    font-weight: bold;
+}
+
+.corner-host:empty {
+    display: none;
+}
+
+/* the date the lines share: a steady width, whatever it says */
+.corner-time {
+    display: inline-block;
+    width: 15ch; /* its longest: Dec 02 19:51:07 */
+}
+.JournalRowRender .col-host { color: #b9a; }
+.JournalistRender:is([data-machines="0"], [data-machines="1"]) .col-host { display: none; }
+.JournalRowRender .col-ident { color: #8ab; }
+.JournalRowRender[data-prio="0"],
+.JournalRowRender[data-prio="1"],
+.JournalRowRender[data-prio="2"] { color: #ff5fd7; font-weight: bold; }
+.JournalRowRender[data-prio="3"] { color: #ff5f5f; }
+.JournalRowRender[data-prio="4"] { color: #ffd75f; }
+.JournalRowRender[data-prio="5"] { color: #ffffff; }
+.JournalRowRender[data-prio="7"] { color: #707070; }
+
+.OptRender[data-on="x"] {
+    color: #c77;
+    text-decoration: line-through;
+}
+
+.JournalRowRender .col-host,
+.JournalRowRender .col-ident {
+    cursor: pointer;
+}
+
+.JournalRowRender .col-host:hover,
+.JournalRowRender .col-ident:hover {
+    text-decoration: underline;
+}
+
+.row-menu {
+    position: absolute;
+    z-index: 60;
+    background: #1c1c1c;
+    border: 1px solid #444;
+    border-radius: 4px;
+    box-shadow: 0 0.5em 2em rgba(0, 0, 0, 0.6);
+    padding: 0.2em 0;
+}
+
+.row-menu-item {
+    cursor: pointer;
+    padding: 0.1em 1.2ch;
+    white-space: nowrap;
+}
+
+.row-menu-item:hover {
+    background: #2a2a2a;
+}
+
+.row-menu-item[data-mode="exclude"] {
+    color: #c77;
+}
+
+/* the message search */
+.search-input {
+    width: 16em;
+    background: #111;
+    color: #ddd;
+    border: 1px solid #444;
+    border-radius: 3px;
+    padding: 0.1em 0.6ch;
+    font-family: monospace;
+}
+
+.SearchRender {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4ch;
+}
+
+.search-regex {
+    cursor: pointer;
+    padding: 0 0.6ch;
+    border: 1px solid #444;
+    border-radius: 3px;
+    font-family: monospace;
+    color: #888;
+}
+
+/* pressed as the bar's buttons are */
+.search-regex[data-on="1"] {
+    color: #eee;
+    background: #2a2a2a;
+    border-color: #666;
+}
+
+.search-close {
+    cursor: pointer;
+    padding: 0 0.6ch;
+    color: #888;
+    font-size: 1.2em;
+    line-height: 1;
+}
+
+.search-close:hover {
+    color: #fff;
+}
+
+.SearchRender[data-error="1"] .search-input {
+    border-color: #e05050;
+}
+
+/* a search's matches: amber behind dark text, plain on any line colour */
+.JournalRowRender mark,
+.detail-message mark {
+    background: #e0b020;
+    color: #111;
+    border-radius: 2px;
+}
+
+/* where the view is: left of the live square; while the census counts, a bar
+   behind the text fills to --counted */
+.PositionRender {
+    margin-left: auto;
+    padding: 0 0.6ch;
+    border-radius: 3px;
+    color: #8a8a8a;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    --counted: 0%;
+    transition: --counted 0.9s linear;
+}
+
+@property --counted {
+    syntax: "<percentage>";
+    inherits: false;
+    initial-value: 0%;
+}
+
+.PositionRender[data-counting="1"] {
+    background: linear-gradient(to right, rgba(28, 132, 137, 0.45) var(--counted), rgba(255, 255, 255, 0.06) var(--counted));
+}
+
+.JournalRowRender {
+    cursor: pointer;
+}
+
+/* the clicked line in full, next to it */
+.DetailRender[hidden] {
+    display: none;
+}
+
+/* a window: title bar with × on top, the body scrolls under it */
+.DetailRender {
+    position: absolute;
+    left: 6em;
+    right: 2em;
+    z-index: 50;
+    max-height: 55vh;
+    display: flex;
+    flex-direction: column;
+    background: #1c1c1c;
+    border: 1px solid #555;
+    border-radius: 5px;
+    box-shadow: 0 0.5em 2em rgba(0, 0, 0, 0.7);
+    font-family: monospace;
+    overflow: hidden;
+}
+
+/* a channel's notes: a window in the middle, its head stays, the notes scroll under it */
+.NotesRender {
+    position: absolute;
+    top: 3.5em;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 50;
+    box-sizing: border-box;
+    width: min(132ch, calc(100% - 8em)); /* room beside it for the click that closes it */
+    max-height: calc(100% - 7em);
+    display: flex;
+    flex-direction: column;
+    background: #1c1c1c;
+    border: 1px solid #555;
+    border-radius: 3px;
+    box-shadow: 0 0.5em 2em rgba(0, 0, 0, 0.7);
+    font-family: monospace;
+    overflow: hidden;
+}
+
+.notes-title {
+    flex: 1;
+    color: #fff;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.notes-head > .action {
+    flex: none;
+    padding: 0 0.9em;
+    border: 1px solid #555;
+    border-radius: 3px;
+    color: #ddd;
+    cursor: pointer;
+}
+
+.notes-head > .action:hover {
+    background: #333;
+    color: #fff;
+}
+
+.NotesRender .close {
+    height: auto;
+}
+
+.NotesRender .close::before {
+    content: "×";
+}
+
+.notes-body {
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-color: #555 #1c1c1c;
+    padding: 0 0.9em;
+}
+
+.notes-body:empty {
+    padding: 0.9em;
+    color: #8a8a8a;
+}
+
+.notes-body:empty::after {
+    content: "no notes on this channel";
+}
+
+.note {
+    padding: 0.9em 0;
+}
+
+.note + .note {
+    border-top: 1px solid #444;
+}
+
+.note-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 2ch;
+    margin-bottom: 0.5em;
+}
+
+.note-title {
+    color: #9cc7f0;
+    font-weight: 700;
+}
+
+/* what it offered the owner, a line each; the one taken: a tick */
+.note-choices {
+    display: flex;
+    flex-direction: column;
+    margin-top: 0.9em;
+    color: #8a8a8a;
+}
+
+.note-choices:empty {
+    display: none;
+}
+
+.note-choices > .opt {
+    display: block;
+    padding: 0;
+    color: inherit;
+    cursor: default;
+}
+
+.note-choices > .opt::before {
+    content: "";
+    display: inline-block;
+    width: 2ch;
+}
+
+.note-choices > .opt[data-on="1"] {
+    color: #8e8;
+}
+
+.note-choices > .opt[data-on="1"]::before {
+    content: "✓";
+}
+
+.note-state {
+    margin-right: auto;
+}
+
+.note-state:empty {
+    display: none;
+}
+
+.note-state[data-state="waiting"] {
+    color: #ffd166;
+}
+
+.note-state[data-state="approved"] {
+    color: #8e8;
+}
+
+.note-state:is([data-state="revise"], [data-state="blocked"]) {
+    color: #e06c75;
+}
+
+/* the note that waits: what is decided on it, under its text, a line each */
+.JournalistRender .NotesRender .FormPanel.skin-default {
+    flex-flow: column;
+    align-items: stretch;
+    width: auto;
+    margin-bottom: 0.9em;
+    padding: 0.9em;
+    border: 1px solid #ffd166;
+    border-radius: 3px;
+}
+
+.JournalistRender .NotesRender .FormPanel > * {
+    flex: none;
+    max-width: 100%;
+}
+
+.JournalistRender .NotesRender .FormPanel > .action {
+    padding: 0.4em 0.9em;
+    border: 1px solid #555;
+    border-radius: 3px;
+    color: #ddd;
+    cursor: pointer;
+}
+
+.JournalistRender .NotesRender .FormPanel > .Label + .Editor + .action.choice {
+    border-color: #8e8;
+    color: #8e8;
+}
+
+.JournalistRender .NotesRender .FormPanel > .action.send-back {
+    align-self: flex-start;
+    color: #aaa;
+}
+
+.JournalistRender .NotesRender .FormPanel > .action:is(:hover, :focus-visible) {
+    background: #333;
+    color: #fff;
+}
+
+.note-time {
+    color: #8a8a8a;
+    font-size: 0.9em;
+}
+
+.note-writer {
+    margin: -0.4em 0 0.6em;
+    color: #8a8a8a;
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+}
+
+.note-text {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: #ddd;
+}
+
+.notes-head,
+.detail-head {
+    display: flex;
+    align-items: center;
+    gap: 1ch;
+    padding: 0.25em 0.4em 0.25em 0.9em;
+    background: #2b2b2b;
+    border-bottom: 1px solid #444;
+}
+
+.detail-title {
+    flex: 1;
+    color: #ccc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.NotesRender .close,
+.detail-close {
+    cursor: pointer;
+    width: 1.6em;
+    line-height: 1.6em;
+    text-align: center;
+    border-radius: 3px;
+    color: #aaa;
+    font-size: 1.1em;
+}
+
+.NotesRender .close:hover,
+.detail-close:hover {
+    background: #c0392b;
+    color: #fff;
+}
+
+.detail-body {
+    overflow: auto;
+    padding: 0.6em 0.9em;
+}
+
+.detail-message {
+    margin: 0 0 0.7em;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: #ddd;
+}
+
+/* journalctl -x's explanation: its ░░ margin as a bar */
+.detail-catalog {
+    margin: 0 0 0.7em;
+    padding-left: 1ch;
+    border-left: 3px solid #555;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: #aaa;
+}
+
+.detail-more > summary {
+    cursor: pointer;
+    color: #8a8a8a;
+    margin-bottom: 0.3em;
+}
+
+.detail-more > summary:hover {
+    color: #ccc;
+}
+
+.detail-fields {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.1em 2ch;
+    font-size: 0.9em;
+}
+
+.detail-name {
+    color: #8ab;
+}
+
+.detail-name.pickable {
+    text-decoration: underline;
+    text-underline-offset: 0.35em;
+    cursor: pointer;
+}
+
+.detail-value {
+    color: #bbb;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+/* a linked line (?at= / ?cursor=) */
+.JournalRowRender[data-mark="1"] {
+    background: #4a3a10;
+}
+
+/* kind=list: one column, no filter; kind=range: the calendars, no filter.
+   Both open under their own button; the plain kind spans the bar. */
+.DropdownRender[data-kind="list"],
+.DropdownRender[data-kind="range"] {
+    position: relative;
+}
+
+.DropdownRender[data-kind="channel"] > .dropdown-window:has(.FormPanel),
+.DropdownRender[data-kind="settings"] > .dropdown-window,
+.DropdownRender[data-kind="list"] > .dropdown-window,
+.DropdownRender[data-kind="range"] > .dropdown-window {
+    left: 0;
+    right: auto;
+    width: max-content;
+}
+
+.DropdownRender[data-kind="list"] .dropdown-head,
+.DropdownRender[data-kind="range"] .dropdown-head,
+.dropdown-head:has(> .dropdown-progress:empty) {
+    display: none;
+}
+
+.DropdownRender[data-kind="list"] .dropdown-body > .options {
+    grid-template-columns: 1fr;
+    min-width: 12em;
+}
+
+/* the channel edit window (channel_form.py): Gannet's form in the page's dark; name, rules, notes
+   and buttons across, the rest two a row */
+.DropdownRender[data-kind="channel"] > .dropdown-window:has(.FormPanel),
+.DropdownRender[data-kind="settings"] > .dropdown-window {
+    max-height: calc(100vh - 3.5em);
+}
+
+.JournalistRender .FormPanel.skin-default {
+    --form-ground: transparent;
+    --form-line: #444;
+    --form-field: #111;
+    --form-hover: #242424;
+    --form-ink: #ddd;
+    --form-label: #999;
+    --form-accent: #8e8;
+    display: flex;
+    flex-flow: row wrap;
+    gap: 0.6em 1.2em;
+    --button-gap: 0px; /* the panel's gap alone parts the buttons */
+    width: min(50rem, calc(100vw - 3em));
+    box-sizing: border-box;
+    padding: 0.3em;
+    border: none;
+    font: inherit;
+}
+
+.JournalistRender .FormPanel > * {
+    flex: 1 1 40%;
+    min-width: 0;
+    max-width: calc(50% - 0.6em);
+}
+
+.JournalistRender .FormPanel > :is(.Label, .form-element.title, .form-element.rules, .form-element.markers, .form-element.workflow_text) {
+    flex-basis: 100%;
+    max-width: 100%;
+}
+
+/* the settings' menu: under its button, an action a line */
+.DropdownRender[data-kind="settings"]:has(.dropdown-body > .action) {
+    position: relative;
+}
+
+.DropdownRender[data-kind="settings"] .dropdown-body:has(> .action) {
+    gap: 0.4em;
+}
+
+/* the settings: a whole page's text, its lines 120 wide */
+.JournalistRender [data-kind="settings"] .FormPanel.skin-default {
+    width: min(80rem, calc(100vw - 3em));
+}
+
+.JournalistRender .form-element.workflow_text .editor-text {
+    height: calc(100vh - 21em);
+}
+
+/* the heading and, next to it, the link to the channel's notes */
+.JournalistRender .FormPanel > :is(.Label:first-child, .ExportRender) {
+    flex: 0 1 auto;
+    max-width: 100%;
+    align-self: baseline;
+}
+
+/* the channel's heading has the room its line's buttons leave, a long one breaks inside it */
+.JournalistRender [data-kind="channel"] .FormPanel > .Label:first-child {
+    flex: 1 1 12rem;
+    overflow-wrap: anywhere;
+}
+
+/* no room for both: the heading's line, then the notes' and the buttons' */
+@media (max-width: 48rem) {
+    .JournalistRender [data-kind="channel"] .FormPanel > .Label:first-child {
+        flex-basis: 100%;
+    }
+}
+
+/* at that line's end what is done to the channel: delete, archive, save */
+.JournalistRender [data-kind="channel"] .FormPanel > :is(.FormSubmit, .option_button) {
+    flex: 0 0 auto;
+    max-width: 100%;
+    align-self: baseline;
+}
+
+.JournalistRender [data-kind="channel"] .FormPanel > :is(.delete, .keep, .create) {
+    margin-left: auto;
+}
+
+/* it opens in a new tab */
+.JournalistRender .FormPanel .export-link::after {
+    content: " \2197\FE0E";
+}
+
+.JournalistRender .FormPanel > .Label {
+    color: #999;
+}
+
+.JournalistRender .FormPanel > .Label:first-child {
+    font-size: 1.1em;
+    color: #8e8;
+}
+
+.JournalistRender .FormPanel .FormSubmit:is(.delete, .delete_now) .submit {
+    border-color: #e06c75;
+    color: #e06c75;
+}
+
+/* one width, so that keep covers the whole of delete's place: a double click deletes nothing */
+.JournalistRender [data-kind="channel"] .FormPanel > :is(.archive, .delete_now) .submit {
+    min-width: 7.2rem;
+}
+
+.JournalistRender [data-kind="channel"] .FormPanel :is(.create .submit, .option-main, .option-more) {
+    border-color: #8e8;
+    color: #8e8;
+}
+
+/* save's list, in the window's dark as a field's */
+.JournalistRender .FormPanel .option_button > .option-menu {
+    border-color: #444;
+    border-radius: 2px;
+    background: #1b1b1b;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+
+.JournalistRender .FormPanel .option_button > .option-menu > .option-item {
+    background: transparent;
+    color: #ddd;
+    font-weight: normal;
+    text-shadow: none;
+}
+
+.JournalistRender .FormPanel .option_button > .option-menu > .option-item:is(:hover, :focus-visible) {
+    background: #242424;
+    color: #8e8;
+}
+
+.JournalistRender .FormPanel .select-list {
+    color: var(--form-ink);
+}
+
+.JournalistRender .TextareaEditor {
+    background: #111;
+    border-color: #444;
+}
+
+.JournalistRender .TextareaEditor .editor-text {
+    min-height: 7rem;
+    background: transparent;
+    color: #ddd;
+}
+
+.JournalistRender .btn--flat {
+    background: #2a2a2a;
+    border-color: #555;
+    color: #ddd;
+}
+
+.JournalistRender .btn--flat:hover {
+    background: #333;
+}
+
+/* last: [hidden] must beat the display rules above at equal specificity */
+.dropdown-window[hidden],
+.select-search[hidden],
+.OptRender[hidden],
+.row-menu[hidden] {
+    display: none;
+}
+
+/* BarFit (render/journalist.js): one line, measured against its edge; the levels it
+   sets from the right — data-fit gone (the line count), short (the server's short
+   title), key (the key only) */
+.JournalistRender > .bar {
+    flex-wrap: nowrap;
+    overflow-x: clip;
+}
+
+.JournalistRender > .bar > * {
+    flex-shrink: 0;
+}
+
+.PositionRender[data-fit="gone"],
+.bar-short,
+[data-fit="short"] .bar-text,
+[data-fit="key"] .bar-text,
+[data-fit="key"] .bar-short {
+    display: none;
+}
+
+[data-fit="short"] .bar-short {
+    display: inline;
+}
+
+[data-fit="key"] .key-label {
+    font-size: 1em;
+    color: inherit;
+    margin-right: 0;
+}
+
+.bar [data-fit="key"] .key-label::after {
+    content: ""; /* over .key-label:not(:empty)::after, which the file states later */
+}
+
+/* COMPACT (BarFit): every button at its key — the corner moves right, keys wrap */
+.key-label:not(:empty)::after {
+    content: ":";
+}
+
+.bar.compact {
+    padding-left: 0.6em;
+    padding-right: calc(2em + var(--corner-width)); /* the time corner's and the live square's place; keys wrap rather than slide under them */
+    flex-wrap: wrap;
+    row-gap: 0.3em;
+    gap: 0.8ch;
+}
+
+.JournalistRender:has(> .bar.compact) > .time-corner {
+    left: auto;
+    right: 2em; /* left of the live square */
+    width: auto;
+    text-align: right;
+}
+
+/* the search field in a compact bar (JournalistRender._place_search): folded, the search key
+   stands for it; the field taking the focus unfolds the bar, the field a full line */
+.bar.compact > .searchbar {
+    /* folded: out of sight but still able to take the focus — focusing it unfolds the bar */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-width: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+/* folded, a search applied: its own full line under the keys */
+.bar.compact > .searchbar:has(.SearchRender[data-active="1"]) {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    flex-basis: 100%;
+    order: 1;
+}
+
+.bar.compact:not(:has(.DropdownRender[data-open="1"])) > .searchbar:not(:focus-within):has(.SearchRender[data-active="1"]) {
+    margin-right: calc(0.6em - 2em - var(--corner-width)); /* the corner's place is on the keys' line only */
+}
+
+.bar > .searchbar .SearchRender {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 0.6ch;
+}
+
+.bar > .searchbar .search-input {
+    flex: 1;
+}
+
+.bar > .searchbar {
+    display: flex;
+    align-items: center;
+    gap: 0.6ch;
+    flex: 1 1 8em;
+    min-width: 6em;
+    padding: 0;
+    border: none;
+    background: none;
+}
+
+.bar > .searchbar .search-input {
+    width: 100%;
+    min-width: 0;
+}
+
+.bar.compact > .searchbar:focus-within {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+}
+
+/* COMPACT unfolded — a dropdown open, or the search field focused: a vertical menu, one
+   item a line, the open one unfolded under its line — usable at a phone's width. Blocks,
+   not a flex column: a flex item takes its content's intrinsic height, and the options
+   grid's is one column of them */
+.bar.compact:is(:has(.DropdownRender[data-open="1"]), :has(> .searchbar:focus-within)) {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    max-height: 100vh;
+    overflow-y: auto;
+    display: block;
+    padding: 0.4em 0.6em;
+    background: #141414;
+    box-shadow: 0 0.5em 2em rgba(0, 0, 0, 0.6);
+}
+
+.bar.compact:is(:has(.DropdownRender[data-open="1"]), :has(> .searchbar:focus-within)) > * {
+    margin: 0 0 0.3em;
+}
+
+.bar.compact:is(:has(.DropdownRender[data-open="1"]), :has(> .searchbar:focus-within)) .ChipsRender,
+.bar.compact:is(:has(.DropdownRender[data-open="1"]), :has(> .searchbar:focus-within)) .chips-list,
+.bar.compact:is(:has(.DropdownRender[data-open="1"]), :has(> .searchbar:focus-within)) .ChipRender {
+    display: block;
+}
+
+.bar.compact:is(:has(.DropdownRender[data-open="1"]), :has(> .searchbar:focus-within)) .bar-text {
+    display: inline;
+}
+
+.bar.compact:is(:has(.DropdownRender[data-open="1"]), :has(> .searchbar:focus-within)) .bar-short {
+    display: none;
+}
+
+.bar.compact:is(:has(.DropdownRender[data-open="1"]), :has(> .searchbar:focus-within)) .key-label {
+    font-size: 0.85em;
+    color: #777;
+    margin-right: 0.4ch;
+}
+
+.bar.compact:is(:has(.DropdownRender[data-open="1"]), :has(> .searchbar:focus-within)) .key-label::after {
+    content: ":";
+}
+
+.bar.compact:is(:has(.DropdownRender[data-open="1"]), :has(> .searchbar:focus-within)) .dropdown-button {
+    display: block;
+}
+
+.bar.compact:is(:has(.DropdownRender[data-open="1"]), :has(> .searchbar:focus-within)) .ToggleRender {
+    display: flex;
+    justify-content: flex-start;
+}
+
+.bar.compact .dropdown-window {
+    position: static;
+    width: auto;
+    max-width: none;
+    max-height: 60vh;
+    margin-top: 0.3em;
+    translate: none !important;
+}
+
+/* [md]: the view as Markdown, beside [?] */
+.export-link {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+}
+
+/* the help window: a headline per section, its points under it; two columns when wide */
+.DropdownRender[data-kind="help"] .dropdown-button {
+    padding: 0 0.8ch;
+}
+
+.DropdownRender[data-kind="help"] .dropdown-window {
+    max-height: calc(100vh - 3.5em); /* all of it under the bar: read without scrolling */
+}
+
+.HelpRender {
+    padding: 0.7em 1.2em 1em;
+    line-height: 1.35;
+    font-size: 0.95em;
+}
+
+.help-sections {
+    columns: 2 26em;
+    column-gap: 3em;
+}
+
+.help-section {
+    break-inside: avoid;
+    margin-bottom: 0.6em;
+}
+
+.help-title {
+    display: flex;
+    align-items: baseline;
+    gap: 0.6ch;
+    margin: 0 0 0.3em;
+    font-size: 1.05em;
+    font-weight: 600;
+    color: #e8e8e8;
+}
+
+.help-icon {
+    flex: none;
+    width: 1.4em;
+    text-align: center;
+    color: #7aa2f7;
+}
+
+.help-section[data-name="security"] .help-icon {
+    color: #e5c07b;
+}
+
+.help-points {
+    margin: 0;
+    padding: 0 0 0 2em;
+    list-style: none;
+    color: #bbb;
+}
+
+.help-points li {
+    position: relative;
+    margin-bottom: 0.15em;
+}
+
+.help-points li::before {
+    content: "•";
+    position: absolute;
+    left: -1em;
+    color: #666;
+}
+
+.help-link {
+    color: #7aa2f7;
+    overflow-wrap: anywhere;
+}
+
+.help-about {
+    position: sticky; /* in sight while the sections scroll under it */
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6em 2em;
+    bottom: -1em;
+    margin: 0.4em 0 -1em;
+    padding: 0.7em 0 1em calc(min(17em, 35vw) + 2em);
+    background: #1c1c1c;
+    border-top: 1px solid #333;
+    color: #888;
+    font-size: 0.9em;
+}
+
+.help-logo {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: min(17em, 35vw);
+    background: url("../assets/journalist-logo.svg") center / contain no-repeat;
+    cursor: pointer;
+}
+
+.help-icons {
+    display: flex;
+    gap: 0.6em;
+}
+
+.help-favicon {
+    width: 3em;
+    height: 3em;
+    box-sizing: border-box;
+    border: 1px solid #444;
+    border-radius: 6px;
+    background: #1c1b22 center / 2em no-repeat; /* a dark tab bar */
+    cursor: pointer;
+}
+
+.help-favicon:is([data-name="j-letter"], [data-name="j-clear-dark"], [data-name="j-tile-bright"]) {
+    background-color: #f0f0f4; /* a light one */
+}
+
+.help-favicon:hover {
+    border-color: #aaa;
+}
+
+.help-favicon[data-on="1"] {
+    border-color: #88ee88;
+    box-shadow: 0 0 0 1px #88ee88;
+}
