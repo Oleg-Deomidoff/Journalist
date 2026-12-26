@@ -55,6 +55,9 @@ const _xml_attr = (v) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(
 // on every ninja_visible, hidden while the row is off screen, removed with the row.
 // The address bar is the view: view= from the server, plus top= while pinned
 // (app/journalist/view_url.py reads it back; a link's at=/cursor= gives way to it).
+// HISTORY    entry= one up: view= is pushed, a new entry, else the shown one is rewritten.
+//            Back / Forward: <page_address query=>, the server shows it. go_back= one up (Escape in
+//            the log): history.back(), only from an entry pushed here, so never out of the page.
 // SELECTION  the ninja's ninja_select (text selected on one line), or text selected in a
 //            line's detail within one block (the message, the explanation, a field's
 //            value) with no line break in it — a long message wrapped is one line: a
@@ -106,8 +109,9 @@ export class JournalistRender extends DivView {
       if (this._menu.hidden || this._menu.contains(ev.target)) return;
       this._menu.hidden = true;
       this._swallow = ev.type === "pointerdown";
+      if (ev.key === "Escape") ev.preventDefault(); // this Escape closed the menu, no more
     };
-    for (const type of ["pointerdown", "keydown", "wheel"]) document.addEventListener(type, close_menu, { capture: true, passive: true });
+    for (const type of ["pointerdown", "keydown", "wheel"]) document.addEventListener(type, close_menu, { capture: true, passive: type !== "keydown" });
     document.addEventListener("click", (ev) => {
       if (!this._swallow) return;
       this._swallow = false;
@@ -122,13 +126,18 @@ export class JournalistRender extends DivView {
     }).observe(this.dom);
     new MutationObserver(() => this._place_search(this.dom.querySelector(":scope > .bar"))).observe(this.dom, { childList: true });
     this._at = "";
+    this._entry = node.AT`entry`;
+    this._leaving = false; // history.back() called, its popstate not here yet
+    this._url_timer = 0; // 0: no rewrite waits
+    window.addEventListener("popstate", () => this._report_address());
     this._overlays = new Map(); // placed element -> the shadow node it belongs under
     this.dom.dataset.live = node.AT`live` ?? "1";
     this.dom.dataset.machines = node.AT`machines`; // past one, each line shows its host
     this.dom.dataset.dashboard = node.AT`dashboard`; // log: the lines and their strip; channels, squares: that dashboard in their place
     this._sweep = { swept: "", hits: "" }; // the lines' read in progress, for the strip
     this.dom.A({
-      "change:view": () => this._schedule_url_write(),
+      "change:view": (ev) => this._follow_view(ev.detail[1]),
+      "change:go_back": () => this._go_back(),
       "change:host": (ev) => this._show_host(ev.detail[0]),
       "change:search_mode": () => this._paint_modes(),
       "change:search_mode_title": () => this._paint_modes(),
@@ -313,15 +322,46 @@ export class JournalistRender extends DivView {
   // replaceState once the view settles: browsers throttle rapid calls (Safari throws)
   _schedule_url_write() {
     clearTimeout(this._url_timer);
-    this._url_timer = setTimeout(() => this._write_url(), 400);
+    this._url_timer = setTimeout(() => this._write_url(this.node.AT`view`), 400);
   }
 
-  _write_url() {
-    const params = new URLSearchParams(this.node.AT`view` || "");
+  _write_url(view) {
+    this._url_timer = 0;
+    const params = new URLSearchParams(view || "");
     if (this._at && !params.has("open")) params.set("top", new Date(Number(this._at) / 1000).toISOString());
-    const query = params.toString();
-    history.replaceState(null, "", location.pathname + (query ? `?${query}` : ""));
+    history.replaceState(history.state, "", this._address_of(params.toString()));
     window.show_text_address?.(); // journal.html's
+  }
+
+  _address_of(query) {
+    return location.pathname + (query ? `?${query}` : "");
+  }
+
+  // a new entry: the one left first gets the rewrite it still waits for
+  _follow_view(view_before) {
+    if (this.node.AT`entry` !== this._entry) {
+      this._entry = this.node.AT`entry`;
+      if (this._url_timer) {
+        clearTimeout(this._url_timer);
+        this._write_url(view_before);
+      }
+      history.pushState({ opened_here: true }, "", this._address_of(this.node.AT`view`));
+      window.show_text_address?.();
+    }
+    this._schedule_url_write();
+  }
+
+  // the rewrite scheduled: a refused address gives way to the view that stayed
+  _report_address() {
+    this._leaving = false;
+    this.node.QE("send_message", [`<page_address query="${_xml_attr(location.search.slice(1))}">#${this.node.AT`id`}</page_address>`]);
+    this._schedule_url_write();
+  }
+
+  _go_back() {
+    if (this._leaving || !history.state?.opened_here) return;
+    this._leaving = true;
+    history.back();
   }
 
   _open_menu(row, x, y) {

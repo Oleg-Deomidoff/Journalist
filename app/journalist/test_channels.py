@@ -10,7 +10,7 @@ from dataclasses import replace
 import pytest
 
 from gannet.db.db import MissingDocument, SchemaOlderThanCode, release_database
-from journalist.channels import ChannelNote, ChannelSettings, ChannelsDB, NoSuchChannel, NoteChoice, NoteWriter, WorkflowTemplate
+from journalist.channels import ChannelNote, ChannelSettings, ChannelsDB, NoSuchChannel, NoteChoice, NoteWriter, WorkflowPrefixes, WorkflowTemplate
 from journalist.channels_md import read_new_channel
 from journalist.source import LevelMatcher, Marker, RuleMatcher
 from journalist.view_url import rule_from_query_string
@@ -441,6 +441,27 @@ def test_the_newest_workflow_template_is_in_use_and_a_reset_keeps_the_owners(cha
 def test_a_workflow_template_without_its_own_title_or_a_text_is_refused(channels, title, body):
     with channels.writing() as db, pytest.raises(ValueError):
         db.add_workflow_template(WorkflowTemplate(title, body))
+
+
+def test_the_newest_workflow_prefixes_are_in_use_and_none_saved_is_proactive(channels):
+    with channels.writing() as db:
+        assert db.read_workflow_prefixes() == WorkflowPrefixes("", "", "proactive")
+        db.add_workflow_prefixes(WorkflowPrefixes("act", "", "proactive"))
+        db.add_workflow_prefixes(WorkflowPrefixes("act", "ask", "asking"))
+        assert db.read_workflow_prefixes() == WorkflowPrefixes("act", "ask", "asking")
+        with pytest.raises(ValueError, match="Asks first"):
+            db.add_workflow_prefixes(WorkflowPrefixes("", "a\x00", "asking"))
+        assert db.execute("SELECT count(*) FROM workflow_prefixes").fetchone() == (2,)
+
+
+def test_the_writers_open_adds_the_prefixes_table_to_an_older_file(channels):
+    release_database(channels.db_file)
+    old = sqlite3.connect(channels.db_file)
+    old.executescript("DROP TABLE workflow_prefixes; DELETE FROM metadata WHERE name = 'workflow_prefixes';")
+    old.close()
+    channels.check_as_writer()
+    with channels.reading() as db:
+        assert db.read_workflow_prefixes() == WorkflowPrefixes("", "", "proactive")
 
 
 def test_the_writers_open_adds_the_templates_table_to_an_older_file(channels):

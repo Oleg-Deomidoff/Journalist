@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
-from typing import TYPE_CHECKING, Collection, Mapping, Sequence
-from urllib.parse import urlencode
+from typing import TYPE_CHECKING, Callable, Collection, Mapping, Sequence
+from urllib.parse import parse_qs, urlencode
 
 from systemd import journal
 
@@ -22,7 +22,7 @@ from gannet.vdom.server.scroll_ninja import Line, Seek, Tail, Window
 from gannet.websocket.file_reply import PageClient
 from journalist.ram_index import RamIndex
 from journalist.source import MERGE_FLAGS, ONE_LINE, PRIORITY_NAMES, BUILT_IN_NAMES, Channel, Query, apply_query, needs_line_jumps, open_search_view, plan_candidates, read_raw_text, read_whole_window
-from journalist.view_url import VIEW_COLUMNS, format_time, parse_columns, rule_to_query_string
+from journalist.view_url import VIEW_COLUMNS, format_time, from_params, parse_columns, rule_to_query_string
 
 if TYPE_CHECKING:  # census.py and channels.py stay out of a view without a store
     from journalist.channels import ChannelsDB
@@ -67,6 +67,13 @@ def split_open(params: Mapping[str, Sequence[str]], pages: Collection[str]) -> t
     if rest:
         raise ValueError(f"view.md: open= takes refresh= alone, not {', '.join(rest)}")
     return rest, params["open"][0]
+
+
+def read_page_address(text: str, read_channel: Callable[[int], Channel]) -> tuple[Query, str, str]:
+    """The page's query string: (the Query, the ScrollNinja start, the dashboard). ValueError: as split_open, from_params."""
+    params, page = split_open(parse_qs(text, keep_blank_values=True), ("channels", "squares"))
+    query, start = from_params(params, read_channel)
+    return query, start, page or "log"
 
 
 def split_columns(params: Mapping[str, Sequence[str]]) -> tuple[dict[str, Sequence[str]], tuple[str, ...]]:

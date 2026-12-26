@@ -2,6 +2,7 @@
 """workflow_md.py — GET /AgentWorkflow.md: the agent's instructions, and this server's channels as its brief.
 
 TEMPLATE  Jinja, filled at each read: the file, or the owner's own, written in the page.
+PREFIX    the active mode's text, above the template.
 SANDBOX   the page has no login: a template must not reach Python.
 UNFIXED   a channel whose status is not good: its green line did not come, or a warning came after it.
           Poor Logging is good while empty. Noise is no task.
@@ -11,7 +12,7 @@ ABSENT    a public release has no template: the address is 404.
 from __future__ import annotations
 
 import traceback
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Mapping
 
@@ -19,7 +20,7 @@ from jinja2 import StrictUndefined, TemplateSyntaxError
 from jinja2.sandbox import SandboxedEnvironment
 
 from journalist.census import ChannelCount, StoreCount
-from journalist.channels import NOTE_STATES, ChannelsDBWriting, FixNote, WorkflowTemplate
+from journalist.channels import NOTE_STATES, ChannelsDBWriting, FixNote, WorkflowPrefixes, WorkflowTemplate
 from journalist.source import NOISE_LEVEL, Channel
 from journalist.view_url import format_time, rule_to_query_string
 
@@ -77,9 +78,30 @@ def choose_workflow_template(newest: WorkflowTemplate) -> WorkflowTemplate:
     return newest if newest.body else WorkflowTemplate(WorkflowTemplate.DEFAULT_TITLE, WORKFLOW_TEMPLATE.read_text())
 
 
+def read_default_prefix(kind: str) -> str:
+    return WORKFLOW_TEMPLATE.with_name(f"AgentWorkflow.{kind}.md.j2").read_text()
+
+
+def fill_default_prefixes(newest: WorkflowPrefixes) -> WorkflowPrefixes:
+    return WorkflowPrefixes(
+        newest.proactive or read_default_prefix("proactive"),
+        newest.asking or read_default_prefix("asking"),
+        newest.active
+    )
+
+
+def drop_default_prefixes(prefixes: WorkflowPrefixes) -> WorkflowPrefixes:
+    """As stored: a text left as its default, or emptied, follows the default of the next version."""
+    texts = {
+        kind: "" if not text.strip() or text == read_default_prefix(kind) else text
+        for kind, text in (("proactive", prefixes.proactive), ("asking", prefixes.asking))
+    }
+    return replace(prefixes, **texts)
+
+
 def render_agent_workflow(base: str, host: str, read_us: int, counts: Mapping[int, ChannelCount | StoreCount], channels: tuple[Channel, ...],
-                          fix_notes: list[FixNote], template: WorkflowTemplate) -> str:
-    """base: the server's address; counts: by channel. BadWorkflowTemplate: any error of the template's own text."""
+                          fix_notes: list[FixNote], templates: tuple[WorkflowTemplate, ...]) -> str:
+    """base: the server's address; counts: by channel; templates: one under the other. BadWorkflowTemplate: any error of a template's own text."""
     notes_by_channel: dict[int, list[FixNote]] = {}
     for note in fix_notes:
         notes_by_channel.setdefault(note.channel, []).append(note)
@@ -94,11 +116,14 @@ def render_agent_workflow(base: str, host: str, read_us: int, counts: Mapping[in
         keep_trailing_newline=True
     )
     environment.filters["time"] = format_time
-    try:
-        page = environment.from_string(template.body)
-        return page.render(base=base, host=host, read_us=read_us, briefs=briefs, note_states=NOTE_STATES)
-    except Exception as exc:
-        raise BadWorkflowTemplate(f"template {template.title!r}{describe_error_line(exc)}: {type(exc).__name__}: {exc}") from exc
+    texts = []
+    for template in templates:
+        try:
+            page = environment.from_string(template.body)
+            texts.append(page.render(base=base, host=host, read_us=read_us, briefs=briefs, note_states=NOTE_STATES))
+        except Exception as exc:
+            raise BadWorkflowTemplate(f"template {template.title!r}{describe_error_line(exc)}: {type(exc).__name__}: {exc}") from exc
+    return "\n".join(texts)
 
 
 def describe_error_line(error: Exception) -> str:

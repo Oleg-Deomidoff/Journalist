@@ -25,7 +25,7 @@ from journal import JournalSession, JournalWSServer
 from gannet.db.db import release_database
 from gannet.websocket.file_reply import ClientLeft
 from journalist.census import JournalCensus
-from journalist.channels import ChannelSettings, ChannelsDB, WorkflowTemplate
+from journalist.channels import ChannelSettings, ChannelsDB, WorkflowPrefixes, WorkflowTemplate
 from journalist.open_md import render_manual
 from journalist.source import JournalSource
 from journalist.workflow_md import WORKFLOW_TEMPLATE
@@ -216,14 +216,17 @@ def test_the_agents_page_is_the_owners_template_until_its_reset(served):
     with channels.writing() as db:
         db.add_workflow_template(WorkflowTemplate("Mine", "Obey {{ base }}: {{ briefs | length }}"))
     head, body = _get(served, "/AgentWorkflow.md")
-    assert head.startswith(b"HTTP/1.1 200 OK\r\n") and body == b"Obey http://localhost: 1"
+    assert head.startswith(b"HTTP/1.1 200 OK\r\n") and body.startswith(b"# The mode: proactive") and body.endswith(b"\n\nObey http://localhost: 1")
+    with channels.writing() as db:
+        db.add_workflow_prefixes(WorkflowPrefixes("", "Ask at {{ base }}", "asking"))
+    assert _get(served, "/AgentWorkflow.md")[1] == b"Ask at http://localhost\nObey http://localhost: 1"
     with channels.writing() as db:
         db.add_workflow_template(WorkflowTemplate("Old", "{{ gone }}"))
     head, body = _get(served, "/AgentWorkflow.md")
     assert head.startswith(b"HTTP/1.1 400") and b"'Old', line 1" in body
     with channels.writing() as db:
         db.reset_workflow_template()
-    assert _get(served, "/AgentWorkflow.md")[1].startswith(b"# Agent workflow")
+    assert _get(served, "/AgentWorkflow.md")[1].startswith(b"Ask at http://localhost\n# Agent workflow")
 
 
 @pytest.mark.parametrize("origin, foreign", [("", False), ("http://localhost", False), ("http://else", True)])

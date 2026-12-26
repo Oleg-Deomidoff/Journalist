@@ -1,6 +1,9 @@
 .mailmap export-ignore
 AgentWorkflow.md export-ignore
 AgentWorkflow.md.j2 export-ignore
+AgentWorkflow.proactive.md.j2 export-ignore
+AgentWorkflow.asking.md.j2 export-ignore
 AppDesign.md export-ignore
+TODO.md export-ignore
 ram_search.study.md export-ignore
 CLAUDE.md export-ignore

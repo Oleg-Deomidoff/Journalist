@@ -8,10 +8,10 @@ from dataclasses import replace
 import pytest
 
 from journalist.census import ChannelCount, StoreCount
-from journalist.channels import FixNote, WorkflowTemplate
+from journalist.channels import FixNote, WorkflowPrefixes, WorkflowTemplate
 from journalist.source import Channel, Marker
 from journalist.view_url import rule_from_query_string
-from journalist.workflow_md import WORKFLOW_TEMPLATE, BadWorkflowTemplate, choose_channel_action, choose_workflow_template, compose_channel_brief, render_agent_workflow
+from journalist.workflow_md import WORKFLOW_TEMPLATE, BadWorkflowTemplate, choose_channel_action, choose_workflow_template, compose_channel_brief, drop_default_prefixes, fill_default_prefixes, render_agent_workflow
 
 _RULE = rule_from_query_string("q=x")
 _CHANNEL = Channel(1, "Disk", "top-priority", True, False, 0, 0, True, (), (_RULE,), markers=(Marker("good", _RULE),))
@@ -58,7 +58,7 @@ def test_the_page_puts_each_channel_in_its_list_and_the_approvals_in_their_table
         2: ChannelCount(5, 0, 9, 1, (1,), "warning"),
     }
     page = render_agent_workflow("http://host", "box", 3_000_000, counts, channels, [_note("approved"), _note("waiting", 8, 2)],
-                                 choose_workflow_template(WorkflowTemplate("", "")))
+                                 (choose_workflow_template(WorkflowTemplate("", "")),))
     run, waits = page.split("### Run:")[1].split("###")[0], page.split("### Waits for")[1].split("###")[0]
     assert "**Channel 1: Disk**: status err" in run and "note 7 [approved] Fix: The disk is full.\n" in run
     assert "**Channel 2: A|B**" in waits and "Channel 1" not in waits
@@ -70,11 +70,28 @@ def test_the_page_puts_each_channel_in_its_list_and_the_approvals_in_their_table
 
 
 def _render(body: str) -> str:
-    return render_agent_workflow("http://host", "box", 3_000_000, {}, (_CHANNEL,), [], WorkflowTemplate("Mine", body))
+    return render_agent_workflow("http://host", "box", 3_000_000, {}, (_CHANNEL,), [], (WorkflowTemplate("Mine", body),))
 
 
 def test_the_owners_template_is_the_page_with_its_live_parts_filled():
     assert _render("Obey: <b> & {{ host }}\n{% for brief in briefs %}\n{{ brief.channel.title }}\n{% endfor %}\n") == "Obey: <b> & box\nDisk\n"
+
+
+def test_the_templates_stand_one_under_the_other_and_an_error_names_its_own():
+    templates = (WorkflowTemplate("Proactive", "Act on {{ host }}\n"), WorkflowTemplate("Mine", "Work\n"))
+    assert render_agent_workflow("", "box", 0, {}, (), [], templates) == "Act on box\n\nWork\n"
+    with pytest.raises(BadWorkflowTemplate, match="'Asks first', line 1"):
+        render_agent_workflow("", "box", 0, {}, (), [], (WorkflowTemplate("Asks first", "{{ nope }}"), templates[1]))
+
+
+@pytest.mark.skipif(not WORKFLOW_TEMPLATE.is_file(), reason="a public release has no template")
+def test_a_prefix_left_as_its_default_or_emptied_is_stored_as_the_default():
+    default = fill_default_prefixes(WorkflowPrefixes("", "", "asking"))
+    assert "mode: proactive" in default.proactive and "mode: ask first" in default.asking
+    assert drop_default_prefixes(default) == WorkflowPrefixes("", "", "asking")
+    assert drop_default_prefixes(replace(default, proactive=" \n", asking="mine")) == WorkflowPrefixes("", "mine", "asking")
+    for body in (default.proactive, default.asking):
+        assert "{{" not in _render(body)
 
 
 @pytest.mark.parametrize("body, message", [

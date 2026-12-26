@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Callable
 
 DEFAULT_PORT = 7084
-_EVERY_INTERFACE = ("0.0.0.0", "every interface — anyone on the network reads this journal")
+_EVERY_INTERFACE = ("0.0.0.0", "every interface — anyone on the network reads this journal, and from the internet, if this machine has a public address")
 
 
 def read_env(path: Path) -> dict[str, str]:

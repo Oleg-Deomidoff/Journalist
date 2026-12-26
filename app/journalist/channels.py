@@ -298,6 +298,20 @@ class WorkflowTemplatesTable(Table):
     """
 
 
+class WorkflowPrefixesTable(Table):
+    """The newest is in use; a text '': its default."""
+    table_name = "workflow_prefixes"
+    current_definition = """
+    CREATE TABLE workflow_prefixes (
+        id        INTEGER PRIMARY KEY AUTOINCREMENT,
+        proactive TEXT NOT NULL,
+        asking    TEXT NOT NULL,
+        active    TEXT NOT NULL,
+        time_us   INTEGER NOT NULL
+    );
+    """
+
+
 class JournalFilesTable(Table):
     """A journal file, by its first line; its lines up to line_last are in the file_ tables.
     whole: 0 until channel_lines has them too, and again once a channel is counted otherwise: such a
@@ -400,6 +414,7 @@ class ChannelsTables(TypedDict):
     note_choices: NoteChoicesTable
     markers: MarkersTable
     workflow_templates: WorkflowTemplatesTable
+    workflow_prefixes: WorkflowPrefixesTable
     journal_files: JournalFilesTable
     line_scopes: LineScopesTable
     file_tallies: FileTalliesTable
@@ -463,6 +478,24 @@ class WorkflowTemplate:
     SELECT_COLUMNS: ClassVar[str] = """
         title,
         body
+    """
+
+
+@dataclass(frozen=True)
+class WorkflowPrefixes:
+    """The two modes of an agent, one of them active: its text stands above the template's."""
+    proactive: str
+    asking: str
+    active: str
+
+    TITLES: ClassVar[dict[str, str]] = {
+        "proactive": "Proactive",
+        "asking": "Asks first",
+    }
+    SELECT_COLUMNS: ClassVar[str] = """
+        proactive,
+        asking,
+        active
     """
 
 
@@ -1015,6 +1048,16 @@ class ChannelsDBReading(ReadConnection):
             """)
         return newest or WorkflowTemplate("", "")
 
+    def read_workflow_prefixes(self) -> WorkflowPrefixes:
+        """A text '': its default."""
+        newest = self.select_row(WorkflowPrefixes, f"""
+            SELECT {WorkflowPrefixes.SELECT_COLUMNS}
+              FROM workflow_prefixes
+             ORDER BY id DESC
+             LIMIT 1
+            """)
+        return newest or WorkflowPrefixes("", "", "proactive")
+
     def count_notes(self) -> dict[int, int]:
         """By channel; one with none is not in it."""
         return dict(self.execute("SELECT channel, count(*) FROM notes GROUP BY channel"))
@@ -1390,6 +1433,17 @@ class ChannelsDBWriting(ChannelsDBReading, WriteConnection):
         self.execute(
             "INSERT INTO workflow_templates (title, body, time_us) VALUES (?, ?, ?)",
             (template.title, template.body, time.time_ns() // 1000)
+        )
+
+    def add_workflow_prefixes(self, prefixes: WorkflowPrefixes) -> None:
+        """In use from now on."""
+        assert prefixes.active in WorkflowPrefixes.TITLES, f"workflow prefix {prefixes.active!r}"
+        for kind, title in WorkflowPrefixes.TITLES.items():
+            if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", getattr(prefixes, kind)):
+                raise ValueError(f"the text of {title!r}: a control character in it")
+        self.execute(
+            "INSERT INTO workflow_prefixes (proactive, asking, active, time_us) VALUES (?, ?, ?, ?)",
+            (prefixes.proactive, prefixes.asking, prefixes.active, time.time_ns() // 1000)
         )
 
     def add_marker(self, channel_id: int, marker: Marker) -> None:

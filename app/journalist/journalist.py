@@ -7,6 +7,9 @@
 |                                              | still arrive; this machine's name              |
 |   machines=                                  | how many the journal holds lines of: past one, |
 |                                              | each line shows its host=                      |
+|   entry= go_back=                            | entry= one up: view= is a new history entry,   |
+|                                              | else the shown one rewritten; go_back= one up: |
+|                                              | the page goes one entry back, if it made one   |
 |   search_mode= search_mode_title=            | RAM or scan (ram_index.describe_search_mode)               |
 | <backdrop>                                   | while a dropdown or <notes> is open            |
 | <notes>                                      | a channel's, from a dashboard or F2 F3; the    |
@@ -42,7 +45,8 @@
 | settings | F9, on the dashboards alone: <action name=>   | opens the prompt's form;   |
 |          | edit_prompt F1, open_archived F2              | the Archive group          |
 | prompt   | in settings' window: <panel class="Form">,    | save_template,             |
-|          | workflow_form.py                              | reset_template             |
+|          | workflow_form.py                              | reset_template; a <toggle> |
+|          |                                               | marks the active prefix    |
 | channel  | <options name="CHANNEL"> <opt status=>        | opens it, its own view;    |
 |          |                                               | closes                     |
 |          | <action name=>: edit (F2 again); restore, on  | done to the open channel;  |
@@ -74,8 +78,10 @@ CLICK  <dropdown> opens or closes, <backdrop> closes, <row> opens its detail; wi
 SEARCH Search(text), Search(text, literal) from a selection; a regex that does not compile
        is refused on the field. A key typed on the lines opens the bar with it as the draft.
 FOCUS  the ScrollNinja's; keys it does not bind come back (ninja_key). Escape closes the
-       detail and the dropdown, with neither open the search. accel=F1..F10 on the buttons,
+       detail and the dropdown, with neither open the search, then the log: one entry back. accel=F1..F10 on the buttons,
        F5 the page's (journal.html claims it); the arrows are the browser's (KeyNav).
+HISTORY another channel's lines or another dashboard is a new history entry; a filter, a search
+       and the scroll rewrite the shown one. Back and Forward: PageAddress.
 KEYS   Space and Enter click the focused bar node, Enter on an <opt> closes too. PageUp
        PageDown Home End move the lines; the time picker keeps PageUp/PageDown, takes
        Enter (apply) and Escape (clear).
@@ -115,13 +121,14 @@ from journalist.channel_form import ChannelForm
 from journalist.channel_grid import ChannelRows, MoveChannel, OpenChannel, OpenNotes, RestoreChannel, compose_channel_title
 from journalist.channel_notes import NotesWindow
 from journalist.channel_squares import ChannelSquare, ChannelSquares, LevelSection
-from journalist.channels import ChannelNote, ChannelSettings, Level, WorkflowTemplate
+from journalist.channels import ChannelNote, ChannelSettings, Level, WorkflowPrefixes, WorkflowTemplate
 from journalist.ram_index import IndexState, describe_search_mode, compose_switch_label
 from journalist.source import (
     ALL_PRIORITIES, BUILT_IN_CHANNELS, BUILT_IN_NAMES, DEFAULT_CHANNEL, DEFAULT_LINES, FACILITY_NAMES, NOISE_LEVEL, PRIORITY_NAMES, SOURCE_FIELDS, Channel, Entry, EntryField, JournalSource, Marker,
     Priorities, Query, Rule, compile_grep_pattern, compose_built_in_channel, compose_channel_name,
     read_channel_id,
 )
+from journalist.view_md import read_page_address
 from journalist.view_url import JOURNAL_FIELD_NAME, to_query_string
 from journalist.workflow_form import WorkflowForm
 from journalist.workflow_md import WORKFLOW_TEMPLATE
@@ -204,6 +211,12 @@ class Search:
     """The search field's text; "" clears it. literal: a selection's text, searched as is."""
     text: str
     literal: bool = False
+
+
+@dataclass(frozen=True)
+class PageAddress:
+    """Back, Forward: the browser's query string now."""
+    query: str
 
 
 @dataclass(frozen=True)
@@ -471,6 +484,7 @@ def _build_help_window() -> VDOM:
         </section>
         <section name="address" icon="🔗" title="The address bar keeps your view">
             <point text="Filters, search, time range and where you scrolled to are in the URL. Bookmark it or share it."/>
+            <point text="Back and Forward go between the channels and dashboards you opened. Esc in the log, with nothing left open, goes back too."/>
         </section>
         <section name="lines" icon="☰" title="Filter from a line">
             <point text="Click a line for what journalctl -x shows about it; its raw fields are folded below."/>
@@ -515,7 +529,8 @@ class Bar:
     """Buttons and summaries always; the open dropdown's content while open."""
 
     def __init__(self, parent: VDOM, zone: Callable[[], str], levels: tuple[Level, ...], dashboard: str,
-                 count_notes: Callable[[int], int], read_template: Callable[[], WorkflowTemplate]):
+                 count_notes: Callable[[int], int], read_template: Callable[[], WorkflowTemplate],
+                 read_prefixes: Callable[[], WorkflowPrefixes]):
         self.parent: VDOM = parent
         self.zone: Callable[[], str] = zone  # the browser's IANA zone: the picker's days are its days
         self.picker: RangePicker = RangePicker(lambda: int(time.time() * 1_000_000))
@@ -569,7 +584,8 @@ class Bar:
         self.count_notes: Callable[[int], int] = count_notes
         self.form: ChannelForm = ChannelForm(START, levels, count_notes)  # the last one opened
         self.read_template: Callable[[], WorkflowTemplate] = read_template
-        self.workflow_form: WorkflowForm = WorkflowForm(WorkflowTemplate("", ""))  # the last one opened
+        self.read_prefixes: Callable[[], WorkflowPrefixes] = read_prefixes
+        self.workflow_form: WorkflowForm = WorkflowForm(WorkflowPrefixes("", "", "proactive"), WorkflowTemplate("", ""))  # the last one opened
         self.counts: Counts = UNCOUNTED
         self.markdown: VDOM = self.bar.xpath('export[@name="md"]')
         self.position: VDOM = self.bar.xpath('position')
@@ -843,7 +859,7 @@ class Bar:
                 archived = _add_node(b'<action name="open_archived" class="act" title="" accel="F2">', self.dropdowns["settings"])
                 archived.tag.set_attrs(title=f"open archived ({len(self.counts.archived)})")
             case "prompt":
-                self.workflow_form = WorkflowForm(self.read_template())
+                self.workflow_form = WorkflowForm(self.read_prefixes(), self.read_template())
                 self.dropdowns["prompt"].append_child(self.workflow_form.panel)
             case "channel":
                 if query.channel.archived_us:
@@ -1291,10 +1307,10 @@ class QuerySteering:
                  move_channel: Callable[[int, str], None], archive_channel: Callable[[int], None],
                  restore_channel: Callable[[int], None], delete_channel: Callable[[int], None], read_notes: Callable[[int], list[ChannelNote]],
                  store_choice: Callable[[int, int, int, int, str], None], send_back: Callable[[int, int, int, str], None],
-                 save_template: Callable[[WorkflowTemplate], None], reset_template: Callable[[], None]):
-        """read_channel, mark_visit, add_channel, change_channel, move_channel, archive_channel, restore_channel, delete_channel, read_notes, store_choice, send_back, save_template, reset_template:
+                 save_workflow: Callable[[WorkflowPrefixes, WorkflowTemplate], None], reset_template: Callable[[], None]):
+        """read_channel, mark_visit, add_channel, change_channel, move_channel, archive_channel, restore_channel, delete_channel, read_notes, store_choice, send_back, save_workflow, reset_template:
         channels.db3's, the page's server's."""
-        self.save_template: Callable[[WorkflowTemplate], None] = save_template
+        self.save_workflow: Callable[[WorkflowPrefixes, WorkflowTemplate], None] = save_workflow
         self.reset_template: Callable[[], None] = reset_template
         self.read_notes: Callable[[int], list[ChannelNote]] = read_notes
         self.store_choice: Callable[[int, int, int, int, str], None] = store_choice  # channel, note, when it was read as written, position, comment
@@ -1326,6 +1342,15 @@ class QuerySteering:
         self.notes: NotesWindow = NotesWindow(DEFAULT_LINES, "", [])  # the last one opened; on the page while open
         self.key_focus: KeyFocus = KeyFocus(screen, bar)
         self.ram_tick_pending: bool = False
+        self.start: str = ""  # the ScrollNinja position of a PageAddress, spent by show_after_event
+        self.entry_place: tuple[str, int] = self.read_place()  # what the browser's history entry shows
+        self.entry_count: int = 0
+        self.go_back_count: int = 0
+
+    def read_place(self) -> tuple[str, int]:
+        """What makes a history entry: the dashboard, or the log of one channel."""
+        dashboard = self.bar.dashboard
+        return dashboard, self.query.channel.id if dashboard == "log" else 0
 
     def handlers(self) -> dict:
         return {
@@ -1335,6 +1360,7 @@ class QuerySteering:
             OpenChannel: self.open_row_channel,
             MoveChannel: self.move_row_channel,
             OpenNotes: self.open_row_notes,
+            PageAddress: self.show_page_address,
             RestoreChannel: self.restore_row_channel,
             Position: self.show_position,
             Entry:    self.detail.dispatch,
@@ -1359,6 +1385,31 @@ class QuerySteering:
 
     def open_row_channel(self, src: object, ev: OpenChannel) -> None:
         self.query = self.open_channel(ev.channel_id)
+
+    def show_page_address(self, src: object, ev: PageAddress) -> None:
+        """A dashboard keeps the open channel, its row the focused one. Refused (the channel deleted since):
+        the view stays, the reason at the view button."""
+        self.owner.clear_errors("page_address")
+        try:
+            query, start, dashboard = read_page_address(ev.query, self.read_channel)
+        except ValueError as exc:
+            self.owner.show_error("page_address", str(exc), cls="page_address", rel='dropdown[name="dashboard"]')
+            return
+
+        bar = self.bar
+        self.detail.dispatch(self.owner, CloseEntry())
+        if self.is_notes_open():
+            self.owner.remove_child(self.notes)
+        bar.open, bar.search_open, bar.dashboard = "", False, dashboard
+        bar.delete_confirms.clear()
+
+        if dashboard == "log":
+            if query == self.query:  # show_after_event reads a changed one alone
+                self.thread.asap(self.owner, Requery(query), self.ninja)
+            self.mark_open_channel()
+            self.query, self.start = query, start
+            self.mark_open_channel()
+        self.entry_place = self.read_place()
 
     def move_row_channel(self, src: object, ev: MoveChannel) -> None:
         """The grid shows it by the census's next counts, as every channel's change."""
@@ -1474,7 +1525,7 @@ class QuerySteering:
         values = self.bar.workflow_form.values
         self.owner.clear_errors("workflow_form")
         try:
-            self.save_template(WorkflowTemplate(values["workflow_title"], values["workflow_text"]))
+            self.save_workflow(self.bar.workflow_form.read_prefixes(), WorkflowTemplate(values["workflow_title"], values["workflow_text"]))
         except ValueError as exc:
             self.owner.show_error("workflow_form", str(exc), cls="workflow_form", rel='control[name="save_template"]')
             return
@@ -1528,8 +1579,11 @@ class QuerySteering:
             case KEY(key="Escape"):
                 if not bar.open and self.detail.state is NoDetail:
                     self.key_focus.keyboard.focus(self.find_dashboard_focus())
-                    if bar.dashboard == "log" and (bar.search_open or self.query.greps):  # as F3: closes and clears, a read stops
-                        self.query = bar.toggle_search(self.query)
+                    if bar.dashboard == "log":
+                        if bar.search_open or self.query.greps:  # as F3: closes and clears, a read stops
+                            self.query = bar.toggle_search(self.query)
+                        else:
+                            self.go_back_count += 1
                 self.detail.dispatch(self.owner, CloseEntry())
                 bar.open = ""
                 bar.delete_confirms.clear()
@@ -1635,6 +1689,9 @@ class QuerySteering:
                         self.reset_template()
                         bar.close_dropdown()
                 return query
+            case VDOM(vdom_name=b"toggle", parent_vdom=panel) if panel is bar.workflow_form.panel:
+                bar.workflow_form.activate_prefix(target.tag.attr("name"))
+                return query
             case bar.find | bar.search_close:
                 return bar.toggle_search(query)
             case bar.ram if index is not None:
@@ -1668,6 +1725,9 @@ class QuerySteering:
             self.thread.asap(owner, Requery(self.query), self.ninja)
             self.positions.dispatch(owner, NewScope(self.query))
             self.histogram.dispatch(owner, NewScope(self.query))
+        if self.start:  # after the Requery, which goes to the tail
+            self.thread.asap(owner, NinjaJump(self.start), self.ninja)
+            self.start = ""
         window_open = bar.open or self.is_notes_open()
         if window_open and self.backdrop.parent_vdom is None:
             owner.append_child(self.backdrop, index=0)
@@ -1713,10 +1773,17 @@ class QuerySteering:
                 raise AssertionError(f"no dashboard {dashboard!r}")
 
     def show_page_attrs(self) -> None:
-        """view=, live=, and the search mode: RAM or scan, for the selection's button; the
+        """view=, entry=, go_back=, live=, and the search mode: RAM or scan, for the selection's button; the
         search bar's RAM switch. While the index builds, a tick a second moves its progress."""
         owner, bar, index = self.owner, self.bar, self.source.index
         _update_attr(owner, "dashboard", bar.dashboard)
+        place = self.read_place()
+        if place != self.entry_place:
+            self.entry_place = place
+            self.entry_count += 1
+            owner.clear_errors("page_address")
+        _update_attr(owner, "entry", str(self.entry_count))
+        _update_attr(owner, "go_back", str(self.go_back_count))
         _update_attr(owner, "view", bar.compose_view(self.query))
         _update_attr(owner, "live", _live_flag(self.query))
         _update_attr(owner, "machines", str(len(self.counts.machines)))
@@ -1760,11 +1827,12 @@ class Journalist(Component, Patchable):
         store_choice: Callable[[int, int, int, int, str], None],
         send_back: Callable[[int, int, int, str], None],
         read_template: Callable[[], WorkflowTemplate],
-        save_template: Callable[[WorkflowTemplate], None],
+        read_prefixes: Callable[[], WorkflowPrefixes],
+        save_workflow: Callable[[WorkflowPrefixes, WorkflowTemplate], None],
         reset_template: Callable[[], None],
     ) -> Generator[Any, Any, Any]:
         """query, start and dashboard come from the page URL; start: a ScrollNinja position."""
-        bar = self.bar = Bar(self, lambda: _browser_zone(screen), levels, dashboard, count_notes, read_template)
+        bar = self.bar = Bar(self, lambda: _browser_zone(screen), levels, dashboard, count_notes, read_template, read_prefixes)
         rows = ChannelRows(self, thread, levels)
         squares = ChannelSquares(levels)
         bar.show_query(query, UNCOUNTED)
@@ -1831,7 +1899,7 @@ class Journalist(Component, Patchable):
                 read_notes,
                 store_choice,
                 send_back,
-                save_template,
+                save_workflow,
                 reset_template
             )
             steering.mark_open_channel()

@@ -1,5 +1,5 @@
 <p align="center">
-    <img src="artwork/journalist-banner.svg" alt="Journalist: your systemd logs, sorted by you and your AI" width="100%">
+    <img src="artwork/journalist-banner.svg" alt="Journalist: systemd logs, sorted by you and AI" width="100%">
 </p>
 
 > **Not vibe-coded**: designed and reviewed by its author, with AI as an assistant.
@@ -7,7 +7,9 @@
 **You and your AI agent, working through the same logs.** Journalist opens your Linux machine's systemd journal to both of you:
 a live page for you, plain Markdown and a small REST API for the agent. What one of you finds, the other sees.
 
-![The channels as squares, sorted by priority: green works, amber needs a look](artwork/screen-channels.png)
+![The agent makes a channel for a payment outage, asks with a raised hand, the owner approves, and the square turns green](artwork/journalist-demo.gif)
+
+*Demo logs; the requests in the terminal are the ones Journalist got.*
 
 ## Why it exists
 
@@ -27,6 +29,8 @@ It works the other way too: make a channel yourself, and tell the agent its numb
 
 A channel is a set of rules with a priority. In the squares its chart is the history and its colour is the state now.
 Tell a channel which line proves that things work, and it turns green when that line arrives, not merely when the errors stop.
+
+![The channels as squares, sorted by priority: green works, amber needs a look](artwork/screen-channels.png)
 
 ![The same channels as a tree grid: new lines, lines a day, the last one, the status and the rules of each](artwork/screen-channels-tree.png)
 
@@ -153,6 +157,15 @@ Run again, after a `git pull` or on its own, `make install` moves Gannet to its 
 - **To install**: once, for the two `sudo` lines. No rights on that machine? Ask its administrator to run them, with your name for `$USER`; the rest is yours.
 - **To run**: no. Journalist is a service of your own user (`systemctl --user`), not of root, and there is no container to start.
 - **To read the system's logs**: no. The group from the second line is enough.
+
+### Where to run it: a trusted network
+
+Journalist is an internal service, for a trusted network: your own machine, a LAN, a company intranet.
+**It has no login, no encryption and no other protection.** Anyone who can reach its address can read the logs, and make channels and notes.
+
+- **Bind it to a local address.** `make install` asks which one: `127.0.0.1` for this machine alone, or the machine's address on your LAN.
+- **Do not expose it to the internet.** It is not made for that.
+- **If you put it behind a reverse proxy on a public address**, its protection is your responsibility: add authentication and encryption (HTTPS) there, in the HTTP server.
 
 ### Why it uses uv on Ubuntu and Debian
 

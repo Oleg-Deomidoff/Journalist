@@ -1513,7 +1513,40 @@
 }
 
 .JournalistRender .form-element.workflow_text .editor-text {
-    height: calc(100vh - 21em);
+    height: calc(100vh - 42em);
+}
+
+/* the two prefixes, side by side, each under its checkmark */
+.JournalistRender .form-element:is(.workflow_proactive, .workflow_asking) .editor-text {
+    height: 14em;
+}
+
+.JournalistRender .FormPanel > .ToggleRender {
+    gap: 0.8ch;
+    border: none;
+    padding: 0;
+    background: none;
+    color: #888;
+}
+
+.JournalistRender .FormPanel > .ToggleRender[data-on="1"] {
+    color: #ddd;
+}
+
+.JournalistRender .FormPanel > .ToggleRender::before {
+    content: "";
+    flex: none;
+    width: 1.2em;
+    height: 1.2em;
+    line-height: 1.2em;
+    text-align: center;
+    border: 1px solid #555;
+    border-radius: 3px;
+}
+
+.JournalistRender .FormPanel > .ToggleRender[data-on="1"]::before {
+    content: "✓";
+    color: #7c7;
 }
 
 /* the heading and, next to it, the link to the channel's notes */

@@ -25,10 +25,10 @@ import journalist.ram_index as ram_index
 from journalist.ram_index import Budget, RamIndex, IndexState
 from gannet.vdom.vdom import VDOM
 import journalist.journalist as journalist_module
-from journalist.journalist import (START, CloseEntry, Journalist, aggregate_counts, Jump, NewCounts, NewScope, NewTop, OpenEntry, Pick, Search,
+from journalist.journalist import (START, CloseEntry, Journalist, aggregate_counts, Jump, NewCounts, NewScope, NewTop, OpenEntry, PageAddress, Pick, Search,
                                    Detail, DetailLoading, HistogramRequests, NoDetail, PositionRequests, _build_help_window, star_variable_parts)
 from journalist.channel_form import list_form_values
-from journalist.channels import ChannelNote, ChannelSettings, Level, NoteChoice, WorkflowTemplate
+from journalist.channels import ChannelNote, ChannelSettings, Level, NoteChoice, WorkflowPrefixes, WorkflowTemplate
 from journalist.source import (ALL_LINES, DEFAULT_CHANNEL, DEFAULT_LINES, PRIORITY_NAMES, Channel, Entry, EntryField, Marker, Query, Rule,
                                compose_built_in_channel)
 from journalist.census import ChannelCount, StoreCount
@@ -48,7 +48,7 @@ def no_edit(*args):
 
 
 CHANNEL_ARGS = ("log", LEVELS, no_channel, lambda channel_id: None, no_edit, no_edit, no_edit, no_edit, no_edit, no_edit, lambda channel_id: 0, lambda channel_id: [],
-                no_edit, no_edit, no_edit, no_edit, no_edit)
+                no_edit, no_edit, no_edit, no_edit, no_edit, no_edit)
 
 
 class _Posts:
@@ -1038,7 +1038,7 @@ def test_an_exclusion_on_an_apps_own_field_shows_in_the_excluded_dropdown_by_its
 
 
 def _open_channels(query=START, dashboard="log", add_channel=no_edit, change_channel=no_edit, note_counts={},
-                   move_channel=no_edit, read_notes=no_edit, store_choice=no_edit, send_back=no_edit, read_template=no_edit, save_template=no_edit, reset_template=no_edit,
+                   move_channel=no_edit, read_notes=no_edit, store_choice=no_edit, send_back=no_edit, read_template=no_edit, read_prefixes=no_edit, save_workflow=no_edit, reset_template=no_edit,
                    archive_channel=no_edit, restore_channel=no_edit, delete_channel=no_edit):
     """_open, its channels.db3 holding CHANNELS; visits: each channel marked as opened, in order."""
     _Posts.created = []
@@ -1050,7 +1050,7 @@ def _open_channels(query=START, dashboard="log", add_channel=no_edit, change_cha
     read_channel = lambda number: channels.get(number) or compose_built_in_channel(number, CHANNELS)  # noqa: E731
     journalist = Journalist(screen, source, census, thread, query, "", dashboard, LEVELS, read_channel, visits.append,
                             add_channel, change_channel, move_channel, archive_channel, restore_channel, delete_channel, lambda number: note_counts.get(number, 0), read_notes, store_choice, send_back,
-                            read_template, save_template, reset_template, parent_vdom=screen.vdom)
+                            read_template, read_prefixes, save_workflow, reset_template, parent_vdom=screen.vdom)
     screen.wired_components[journalist.local_id] = journalist
     return screen, source, census, journalist, visits
 
@@ -1739,13 +1739,16 @@ def test_a_publish_is_added_up_only_for_a_list_that_shows_it(monkeypatch):
 def test_f9_over_the_channels_opens_the_workflows_template_and_a_refusal_keeps_what_is_typed():
     stored = [WorkflowTemplate("Default Template", "# Work\n{{ host }}")]
 
-    def save_template(template):
+    modes = [WorkflowPrefixes("act", "ask", "proactive")]
+
+    def save_workflow(prefixes, template):
         if "{{ nope }}" in template.body:
             raise ValueError("line 1: 'nope' is undefined")
+        modes.append(prefixes)
         stored.append(template)
 
     screen, source, census, journalist, _ = _open_channels(
-        dashboard="channels", read_template=lambda: stored[-1], save_template=save_template,
+        dashboard="channels", read_template=lambda: stored[-1], read_prefixes=lambda: modes[-1], save_workflow=save_workflow,
         reset_template=lambda: stored.append(stored[0]))
     with journalist:
         _send(journalist, census, _channel_counts(n3=5, n4=10))
@@ -1760,12 +1763,18 @@ def test_f9_over_the_channels_opens_the_workflows_template_and_a_refusal_keeps_w
         assert settings.tag.attr("open") == "1" and text.nested[0].text == b"# Work\n{{ host }}"
         assert [n.tag.attr("name") for n in form.nested][-1] == "save_template", "nothing to reset"
 
+        assert [(n.tag.attr("name"), n.tag.attr("on")) for n in form.nested if n.vdom_name == b"toggle"] == [("proactive", "1"), ("asking", "0")]
+        _send(journalist, screen, CLICK(form.xpath('toggle[@name="asking"]')))
+        assert [n.tag.attr("on") for n in form.nested if n.vdom_name == b"toggle"] == ["0", "1"] and len(modes) == 1, "in use once saved"
+        _type_value(journalist, screen, "workflow_asking", "ask more")
+
         _type_value(journalist, screen, "workflow_title", "Mine")
         _type_value(journalist, screen, "workflow_text", "{{ nope }}")
         _send(journalist, screen, CLICK(_at(form, "save_template")))
         assert "nope" in journalist.errors().nested[0].tag.attr("text") and _at(settings, "workflow_form") is form
         _type_value(journalist, screen, "workflow_text", "Obey\n")
         _send(journalist, screen, CLICK(_at(form, "save_template")))
+        assert modes[-1] == WorkflowPrefixes("act", "ask more", "asking")
         assert stored[-1] == WorkflowTemplate("Mine", "Obey\n") and settings.tag.attr("open") == "0"
         assert not journalist.errors() or not journalist.errors().nested
 
@@ -1922,3 +1931,88 @@ def test_the_grids_archive_is_the_last_row_closed_and_a_channel_in_it_is_restore
         assert calls == [3]
         _send(journalist, census, counts)
         assert list(_grid_rows(journalist)) == ["All", "Default", "Unsorted", "Top priority", "disk", "Noise", "syncd", "Archive"]
+
+
+def _address(journalist) -> tuple[str, str]:
+    return journalist.tag.attr("entry"), journalist.tag.attr("view")
+
+
+def test_another_channel_or_dashboard_is_a_history_entry_and_a_filter_is_not():
+    screen, source, census, journalist, _ = _open_channels()
+    with journalist:
+        ninja = _sized(screen, source, journalist)
+        _send(journalist, census, _channel_counts(n3=5, n4=10))
+        assert _address(journalist) == ("0", "")
+        _send(journalist, screen, Pick("filter", "SYSLOG_IDENTIFIER", "sshd"))
+        assert _address(journalist) == ("0", "pick=ident%3Asshd"), "the shown entry rewritten"
+        screen.keyboard.focus(ninja)
+        _fkey(screen, "F1")
+        assert _address(journalist) == ("1", "open=channels")
+        _send(journalist, census, _channel_counts(n3=6, n4=10))
+        assert _address(journalist) == ("1", "open=channels"), "a census publish opens nothing"
+
+
+def test_back_and_forward_show_the_address_and_make_no_entry():
+    screen, source, census, journalist, visits = _open_channels()
+    with journalist:
+        ninja = _sized(screen, source, journalist)
+        _send(journalist, census, _channel_counts(n3=5, n4=10))  # syncd's lines leave Default: read anew
+        _send(ninja, source, Window((), at_head=True, at_end=True))
+        screen.keyboard.focus(ninja)
+        _fkey(screen, "F1")
+        screen.keyboard.focus(_grid_rows(journalist)["syncd"])
+        _send(journalist, screen, _key(screen, journalist, "Enter"))
+        _send(ninja, source, Window((), at_head=True, at_end=True))
+        assert _address(journalist) == ("2", "channel=4")
+
+        _send(journalist, screen, PageAddress("open=channels"))
+        assert _address(journalist) == ("2", "open=channels") and journalist.tag.attr("dashboard") == "channels"
+        assert screen.keyboard.focused is _grid_rows(journalist)["syncd"], "on the row it was opened from"
+
+        source.posted.clear()
+        _send(journalist, screen, PageAddress("channel=4&top=1970-01-01T00:00:02.000Z"))
+        assert _address(journalist) == ("2", "channel=4") and journalist.tag.attr("dashboard") == "log"
+        assert isinstance(source.posted[0], Tail), "the same query, read anew"
+        _send(ninja, source, Cancelled())
+        assert isinstance(source.posted[-1], Seek) and source.posted[-1].position == "p:2000000", "where it was scrolled to"
+
+        _send(ninja, source, Window((Line("c1", {"ts": "2000000"}),), at_head=True, at_end=True, focus="c1"))
+        _send(journalist, screen, PageAddress("channel=3"))
+        assert source.posted[-1].query.channel == CHANNELS[0] and visits[-2:] == [4, 3], "one left, one opened"
+        _fkey(screen, "F1")
+        assert _address(journalist) == ("3", "open=channels"), "the next move is an entry again"
+
+
+def test_back_to_a_deleted_channel_keeps_the_view_and_says_why():
+    def read_channel(channel_id: int) -> Channel:
+        raise ValueError(f"journal URL: no channel {channel_id}")
+
+    _Posts.created = []
+    screen = Screen(b'<screen id="t">')
+    source, census, thread = _Posts(), _Posts(), _PageThread()
+    Keyboard(screen, thread)
+    args = [read_channel if arg is no_channel else arg for arg in CHANNEL_ARGS]
+    with Journalist(screen, source, census, thread, START, "", *args, parent_vdom=screen.vdom) as journalist:
+        _sized(screen, source, journalist)
+        _send(journalist, screen, PageAddress("channel=9"))
+        [error] = journalist.errors().nested
+        assert error.tag.attr("text") == "journal URL: no channel 9" and _address(journalist) == ("0", "")
+        _send(journalist, screen, _key(screen, journalist, "Escape"))
+        _fkey(screen, "F1")
+        assert not journalist.errors().nested, "gone with the view it was over"
+
+
+def test_escape_in_the_log_goes_back_once_nothing_is_open():
+    screen, source, census, journalist = _open()
+    with journalist:
+        ninja = _sized(screen, source, journalist)
+        steps = []
+        for opens in (lambda: _dropdown_open(journalist, screen, "prio"), lambda: _send(journalist, screen, Search("x")), lambda: None):
+            opens()
+            _send(ninja, source, Window((), at_head=True, at_end=True)) if ninja.tag.attr("fetching") == "1" else None
+            _send(journalist, screen, _key(screen, journalist, "Escape"))
+            steps.append(journalist.tag.attr("go_back"))
+        assert steps == ["0", "0", "1"], "a dropdown, a search, then the log itself"
+        _send(journalist, screen, PageAddress("open=channels"))
+        _send(journalist, screen, _key(screen, journalist, "Escape"))
+        assert journalist.tag.attr("go_back") == "1", "a dashboard stays"

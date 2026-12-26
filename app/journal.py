@@ -45,7 +45,7 @@ from functools import partial
 from itertools import count
 from pathlib import Path
 from typing import Iterator
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import urlencode, urlsplit
 
 import wsproto.events as wse
 from gannet.linux.systemd import listen_fds
@@ -71,16 +71,23 @@ from gannet.websocket.request_peek import Peeked, RequestPeekIOFiber
 from gannet.websocket.static_reply import StaticReplyIOFiber, compose_debug_cookie
 from journalist.app_version import compose_version_line
 from journalist.census import JournalCensus, SetChannels, SetNoteCounts
-from journalist.channels import ChannelNote, ChannelSettings, ChannelsDB, ChannelsDBReading, ChannelsDBWriting, NoteWriter, WorkflowTemplate
+from journalist.channels import ChannelNote, ChannelSettings, ChannelsDB, ChannelsDBReading, ChannelsDBWriting, NoteWriter, WorkflowPrefixes, WorkflowTemplate
 from journalist.channels_md import is_foreign_origin, is_foreign_post, read_new_channel, read_post_params, render_channel_summary, render_channels
-from journalist.journalist import Journalist, Jump, Pick, Search
+from journalist.journalist import Journalist, Jump, PageAddress, Pick, Search
 from journalist.load import check_journal_access, read_journal_files, read_last_time
 from journalist.notes_md import WRITER_PARAMS, list_note_titles, read_choice_position, read_note_channel, read_note_number, read_note_state, read_note_text, read_note_writer, render_note_history, render_notes
-from journalist.view_md import VIEW_COLUMNS, list_channel_notes, list_param_notes, list_params_compact, read_view_window, render_markdown, split_columns, split_fields, split_help, split_open, split_refresh
+from journalist.view_md import VIEW_COLUMNS, list_channel_notes, list_param_notes, list_params_compact, read_page_address, read_view_window, render_markdown, split_columns, split_fields, split_help, split_open, split_refresh
 from journalist.open_md import OPEN_PAGE_NAMES, describe_count_state, render_census, render_manual
 from journalist.view_url import from_params, marker_from_params, read_single_param, rule_from_params
 from journalist.start_failure import describe_start_failure, serve_start_failure
-from journalist.workflow_md import WORKFLOW_TEMPLATE, BadWorkflowTemplate, choose_workflow_template, render_agent_workflow
+from journalist.workflow_md import (
+    WORKFLOW_TEMPLATE,
+    BadWorkflowTemplate,
+    choose_workflow_template,
+    drop_default_prefixes,
+    fill_default_prefixes,
+    render_agent_workflow,
+)
 from journalist.ram_index import SETTING_ENV, RamIndex, plan_budget, read_cgroup_max, read_meminfo, read_ram_choice
 from journalist.source import Channel, JournalSource, Marker, Rule
 
@@ -96,6 +103,7 @@ _XML_EVENTS = {
     "line_pick": lambda el: Pick(el.get("mode"), el.get("field"), el.get("value")),
     "search": lambda el: Search(el.get("text"), el.get("literal") == "1"),
     "jump": lambda el: Jump(int(el.get("at"))),
+    "page_address": lambda el: PageAddress(el.get("query")),
 }
 
 
@@ -146,13 +154,15 @@ class JournalWSServer(FileServer):
         base = self.compose_view_url(request).removesuffix("/view.md")
         try:
             with self.channels.reading() as db:
-                document = self.render_workflow(db, base, choose_workflow_template(db.read_workflow_template()))
+                prefixes = fill_default_prefixes(db.read_workflow_prefixes())
+                prefix = WorkflowTemplate(WorkflowPrefixes.TITLES[prefixes.active], getattr(prefixes, prefixes.active))
+                document = self.render_workflow(db, base, (prefix, choose_workflow_template(db.read_workflow_template())))
         except BadWorkflowTemplate as exc:
             log.error(f"AgentWorkflow.md: {exc}")
             return BadRequest(str(exc))
         return Page("text/markdown; charset=utf-8", document.encode(), {"Cache-Control": "no-cache"})
 
-    def render_workflow(self, db: ChannelsDBReading, base: str, template: WorkflowTemplate) -> str:
+    def render_workflow(self, db: ChannelsDBReading, base: str, templates: tuple[WorkflowTemplate, ...]) -> str:
         return render_agent_workflow(
             base,
             socket.gethostname(),
@@ -160,7 +170,7 @@ class JournalWSServer(FileServer):
             self.census.counts.channels,
             db.read_channels(),
             db.read_fix_notes(),
-            template
+            templates
         )
 
     def read_workflow_template(self) -> WorkflowTemplate:
@@ -168,11 +178,24 @@ class JournalWSServer(FileServer):
         with self.channels.reading() as db:
             return choose_workflow_template(db.read_workflow_template())
 
-    def save_workflow_template(self, template: WorkflowTemplate) -> None:
-        """ValueError refuses: one that does not render is never stored."""
+    def read_workflow_prefixes(self) -> WorkflowPrefixes:
+        """Both texts and which is active, for the settings window."""
+        with self.channels.reading() as db:
+            return fill_default_prefixes(db.read_workflow_prefixes())
+
+    def save_workflow(self, prefixes: WorkflowPrefixes, template: WorkflowTemplate) -> None:
+        """ValueError refuses all of it: a text that does not render is never stored, the one not active either.
+        The template is stored only when changed: the default has no row."""
         with self.channels.writing() as db:
-            self.render_workflow(db, "http://localhost", template)
-            db.add_workflow_template(template)
+            texts = (
+                WorkflowTemplate(WorkflowPrefixes.TITLES["proactive"], prefixes.proactive),
+                WorkflowTemplate(WorkflowPrefixes.TITLES["asking"], prefixes.asking),
+                template
+            )
+            self.render_workflow(db, "http://localhost", texts)
+            if template != choose_workflow_template(db.read_workflow_template()):
+                db.add_workflow_template(template)
+            db.add_workflow_prefixes(drop_default_prefixes(prefixes))
 
     def reset_workflow_template(self) -> None:
         with self.channels.writing() as db:
@@ -518,9 +541,7 @@ class JournalSession(StateContext):
             app = VDOM(b'<app id="journal">')
             screen.vdom.append_child(app)
             try:
-                params = parse_qs(urlsplit(ws_conn.request.target).query, keep_blank_values=True)
-                params, page = split_open(params, ("channels", "squares"))
-                query, start = from_params(params, poller.read_channel)
+                query, start, dashboard = read_page_address(urlsplit(ws_conn.request.target).query, poller.read_channel)
             except ValueError as exc:
                 yield from self.close_page_session(ws_conn, addr, str(exc))
                 return
@@ -537,7 +558,7 @@ class JournalSession(StateContext):
                 poller,
                 query,
                 start,
-                page or "log",
+                dashboard,
                 levels,
                 poller.read_channel,
                 poller.mark_channel_visit,
@@ -552,7 +573,8 @@ class JournalSession(StateContext):
                 partial(poller.store_owner_choice, owner),
                 partial(poller.send_note_back, owner),
                 poller.read_workflow_template,
-                poller.save_workflow_template,
+                poller.read_workflow_prefixes,
+                poller.save_workflow,
                 poller.reset_workflow_template,
                 parent_vdom=app
             ) as journalist:
